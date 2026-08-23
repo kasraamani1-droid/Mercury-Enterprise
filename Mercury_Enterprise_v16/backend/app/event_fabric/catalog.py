@@ -36,7 +36,11 @@ EVENT_CATALOG: list[tuple[str, str, str, str, str]] = [
     ("TaskCompleted", "maintenance", "1.0", "Task completed", "info"),
     ("InspectionCompleted", "maintenance", "1.0", "Inspection completed", "info"),
     ("FindingRaised", "maintenance", "1.0", "Finding raised", "warning"),
+    ("FindingAssigned", "maintenance", "1.0", "Finding assigned", "info"),
     ("FindingClosed", "maintenance", "1.0", "Finding closed", "info"),
+    ("TechnicianSigned", "maintenance", "1.0", "Technician signed work", "warning"),
+    ("InspectionAccepted", "maintenance", "1.0", "Quality inspection accepted", "info"),
+    ("InspectionRejected", "maintenance", "1.0", "Quality inspection rejected", "warning"),
     ("ReleaseSigned", "maintenance", "1.0", "Release / CRS signed", "critical"),
     ("AircraftReleased", "maintenance", "1.0", "Aircraft released to service", "critical"),
     # Inventory
@@ -102,6 +106,12 @@ BUS_TO_CATALOG: dict[str, str] = {
     "plugins.installed": "OrganizationUpdated",
     "fleet.aircraft.created": "AircraftCreated",
     "work_order.created": "WorkOrderCreated",
+    "aviopec.finding_created": "FindingRaised",
+    "aviopec.finding_assigned": "FindingAssigned",
+    "aviopec.finding_closed": "FindingClosed",
+    "aviopec.technician_signed": "TechnicianSigned",
+    "aviopec.inspection_accepted": "InspectionAccepted",
+    "aviopec.inspection_rejected": "InspectionRejected",
 }
 
 SEVERITIES = ("debug", "info", "warning", "error", "critical")

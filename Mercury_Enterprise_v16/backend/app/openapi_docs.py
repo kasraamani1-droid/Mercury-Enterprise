@@ -47,6 +47,7 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     {"name": "connect", "description": "Mercury Connect integration endpoints."},
     {"name": "oem", "description": "OEM catalog readiness surfaces."},
     {"name": "authority", "description": "Authority portal readiness mapping. Not a certification or approval system."},
+    {"name": "aviopec", "description": "AVIOPEC Alpha overlay — tenant organizations, facilities, users, aircraft, domain events, and (where enabled) findings workflow. Isolation is server-side. AI is advisory only."},
 ]
 
 TAG_NORMALIZE = {"Connectors": "connectors", "org": "organizations"}
@@ -64,6 +65,16 @@ PATH_TAG_PREFIXES: list[tuple[str, str]] = [
     ("/api/v1/integrations", "platform"),
     ("/api/v1/compliance", "platform"),
     ("/api/v1/platform", "platform"),
+    ("/api/v1/aviopec", "aviopec"),
+    ("/api/v1/ops", "aviopec"),
+    ("/api/v1/findings", "aviopec"),
+    ("/api/v1/work-items", "aviopec"),
+    ("/api/v1/references", "aviopec"),
+    ("/api/v1/attachments", "aviopec"),
+    ("/api/v1/inspections", "aviopec"),
+    ("/api/v1/technical-records", "aviopec"),
+    ("/api/v1/events", "aviopec"),
+    ("/api/v1/aircraft", "aviopec"),
     ("/health", "probes"),
     ("/ready", "probes"),
     ("/live", "probes"),

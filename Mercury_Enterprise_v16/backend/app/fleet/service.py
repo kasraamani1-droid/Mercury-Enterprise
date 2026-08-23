@@ -60,26 +60,34 @@ class FleetService:
     def ensure_seed_data(self) -> None:
         """Idempotent catalog + demo fleet for org-aviation-east."""
         pending = False
-        if not self.repo.list_statuses(active_only=False):
-            for code, name, operational, order, description in (
-                ("active", "Active", True, 10, "Serviceable and available"),
-                ("maintenance", "Maintenance", False, 20, "Scheduled or unscheduled maintenance"),
-                ("grounded", "Grounded", False, 30, "Temporarily grounded"),
-                ("reserved", "Reserved", False, 40, "Reserved / not in active rotation"),
-                ("retired", "Retired", False, 50, "Permanently withdrawn"),
-            ):
-                self.repo.add_status(
-                    AircraftStatus(
-                        code=code,
-                        name=name,
-                        description=description,
-                        is_operational="true" if operational else "false",
-                        sort_order=order,
-                        status="active",
-                        created_at=_utcnow(),
-                        updated_at=_utcnow(),
-                    )
+        existing_codes = {s.code for s in self.repo.list_statuses(active_only=False)}
+        for code, name, operational, order, description in (
+            ("active", "Active", True, 10, "Serviceable and available"),
+            ("maintenance", "Maintenance", False, 20, "Scheduled or unscheduled maintenance"),
+            ("grounded", "Grounded", False, 30, "Temporarily grounded"),
+            ("reserved", "Reserved", False, 40, "Reserved / not in active rotation"),
+            ("retired", "Retired", False, 50, "Permanently withdrawn"),
+            ("awaiting_parts", "Awaiting Parts", False, 60, "Waiting on material"),
+            ("awaiting_engineering", "Awaiting Engineering", False, 70, "Waiting on engineering disposition"),
+            ("awaiting_inspection", "Awaiting Inspection", False, 80, "Work complete, pending inspection"),
+            ("aog", "AOG", False, 90, "Aircraft on ground"),
+            ("released", "Released", True, 100, "Released to service"),
+            ("out_of_service", "Out of Service", False, 110, "Not available for operations"),
+        ):
+            if code in existing_codes:
+                continue
+            self.repo.add_status(
+                AircraftStatus(
+                    code=code,
+                    name=name,
+                    description=description,
+                    is_operational="true" if operational else "false",
+                    sort_order=order,
+                    status="active",
+                    created_at=_utcnow(),
+                    updated_at=_utcnow(),
                 )
+            )
             pending = True
 
         if not self.repo.list_manufacturers(active_only=False):
@@ -365,6 +373,8 @@ class FleetService:
         if current_mark is None:
             current = self.repo.get_current_registration(row.id)
             current_mark = current.registration_mark if current else None
+        model = self.repo.get_model(row.model_id) if row.model_id else None
+        manufacturer = self.repo.get_manufacturer(model.manufacturer_id) if model else None
         return AircraftOut(
             id=row.id,
             organization_id=row.organization_id,
@@ -379,6 +389,12 @@ class FleetService:
             notes=row.notes,
             status=row.status,
             current_registration=current_mark,
+            current_location=getattr(row, "current_location", "") or "",
+            total_time=float(getattr(row, "total_time", 0) or 0),
+            total_cycles=int(getattr(row, "total_cycles", 0) or 0),
+            facility_id=row.home_base_site_id,
+            manufacturer=manufacturer.name if manufacturer else None,
+            model=model.name if model else None,
         )
 
     @staticmethod
@@ -523,8 +539,11 @@ class FleetService:
             op = self.repo.get_operator(payload.operator_id)
             if op is None or op.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="Fleet operator not found")
-        if payload.home_base_site_id:
-            self.org.assert_site_in_org(organization_id=org_id, site_id=payload.home_base_site_id)
+        if payload.home_base_site_id or getattr(payload, "facility_id", None):
+            home = payload.facility_id or payload.home_base_site_id
+            self.org.assert_site_in_org(organization_id=org_id, site_id=home)
+        else:
+            home = payload.home_base_site_id
 
         mark = (payload.registration_mark or "").strip().upper() or None
         if mark and self.repo.get_registration_by_mark(mark):
@@ -539,7 +558,10 @@ class FleetService:
             serial_number=payload.serial_number.strip().upper(),
             manufacturer_serial=(payload.manufacturer_serial or "").strip().upper(),
             year_built=payload.year_built,
-            home_base_site_id=payload.home_base_site_id,
+            home_base_site_id=home,
+            current_location=(getattr(payload, "current_location", None) or "").strip(),
+            total_time=getattr(payload, "total_time", 0) or 0,
+            total_cycles=getattr(payload, "total_cycles", 0) or 0,
             notes=payload.notes or "",
             created_at=_utcnow(),
             updated_at=_utcnow(),

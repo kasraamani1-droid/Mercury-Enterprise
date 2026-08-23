@@ -132,6 +132,8 @@
   <div class="ux2-context-bar" style="margin-top:16px">
     <button type="button" class="mx-chip" data-ux2-goto="aircraft">Aircraft</button>
     <button type="button" class="mx-chip" data-ux2-goto="fleet">Fleet</button>
+    <button type="button" class="mx-chip" data-ux2-goto="aviopecDash">AVIOPEC Dashboard</button>
+    <button type="button" class="mx-chip" data-ux2-goto="findings">Findings</button>
     <button type="button" class="mx-chip" data-ux2-goto="workOrders">Work Orders</button>
     <button type="button" class="mx-chip" data-ux2-goto="planning">Maintenance Planning</button>
     <button type="button" class="mx-chip" data-ux2-goto="logbook">Technical Logbook</button>
@@ -582,6 +584,65 @@
 <section id="fleetWorkspace" class="workspace-page ux2-page hidden">
   <div class="ux2-page-header"><div><div class="mx-label">Fleet Workspace</div><h1>Fleet Portfolio</h1><p>Group aircraft into operational fleets with status and ownership context.</p></div></div>
   <div id="fleetCards" class="mx-grid mx-grid-3"></div>
+</section>
+
+<section id="aviopecDashWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Operations Dashboard</h1><p>Role-aware queues for maintenance and quality. AI never signs, inspects, or certifies work.</p></div>
+    <button type="button" class="mx-btn" data-ux2-goto="findings">Open findings</button></div>
+  <div id="aviopecDashBody"></div>
+</section>
+
+<section id="findingsWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Findings</div><h1>Snags &amp; Findings</h1><p>Controlled lifecycle: open → assign → work → sign → inspect → close. Closed records are immutable.</p></div></div>
+  <div class="aviopec-split">
+    <div>
+      <article class="mx-card" style="margin-bottom:14px">
+        <div class="mx-card-header"><h3>Create finding</h3></div>
+        <div id="aviopecCreateFinding"></div>
+      </article>
+      <div class="aviopec-filters">
+        <input id="aviopecFindingSearch" class="mx-input" placeholder="Search number, registration, ATA, text" aria-label="Search findings" />
+        <select id="aviopecFindingStatus" class="mx-input" aria-label="Status filter">
+          <option value="">All statuses</option>
+          <option>OPEN</option><option>ASSIGNED</option><option>IN_WORK</option>
+          <option>AWAITING_INSPECTION</option><option>REJECTED</option><option>REWORK</option>
+          <option>CLOSED</option><option>CANCELLED</option>
+        </select>
+        <button type="button" class="mx-btn aviopec-action" id="aviopecFindingApply">Filter</button>
+      </div>
+      <div id="aviopecFindingTable"></div>
+    </div>
+    <div id="aviopecFindingDetail"></div>
+  </div>
+</section>
+
+<section id="myWorkWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>My Work</h1><p>Assigned findings, in-progress work, and rejected items returned from quality.</p></div>
+    <button type="button" class="mx-btn mx-btn-ghost" data-ux2-goto="findings">All findings</button></div>
+  <div id="aviopecDashBodyClone" class="hidden"></div>
+  <p class="mx-subtitle">Technician queue uses the same operational dashboard filtered to your assignments.</p>
+  <div id="aviopecMyWorkBody"></div>
+</section>
+
+<section id="qualityWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Quality</div><h1>Inspection Queue</h1><p>Accept or reject submitted work. Each rejection is preserved as its own inspection cycle.</p></div></div>
+  <div id="aviopecQualityQueue"></div>
+</section>
+
+<section id="technicalRecordsWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Technical Records</h1><p>Structured closure snapshots. Regulatory PDF export is not part of Alpha.</p></div></div>
+  <div id="aviopecRecordsBody"></div>
+</section>
+
+<section id="aviopecTimelineWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Aircraft Timeline</h1><p>Projected from immutable operational events for C-GAVP (demo airframe).</p></div>
+    <button type="button" class="mx-btn mx-btn-ghost" data-we-open="aircraft:ac-c-gavp" data-we-label="C-GAVP">Open C-GAVP</button></div>
+  <div id="aviopecTimelineBody" class="mx-timeline"></div>
+</section>
+
+<section id="aviopecAiWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC AI</div><h1>Advisory Assistant</h1><p>Suggestions only. Licensed personnel remain responsible for all maintenance and inspection decisions.</p></div></div>
+  <div id="aviopecAiBody"></div>
 </section>
 
 <section id="workOrdersWorkspace" class="workspace-page ux2-page hidden">

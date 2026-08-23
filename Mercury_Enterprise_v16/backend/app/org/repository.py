@@ -129,6 +129,9 @@ class OrgRepository:
         return team
 
     # Users / memberships
+    def get_user(self, user_id: str) -> OrgUser | None:
+        return self.db.get(OrgUser, user_id)
+
     def get_user_by_username(self, username: str) -> OrgUser | None:
         return self.db.scalar(select(OrgUser).where(OrgUser.username == username))
 

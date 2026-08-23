@@ -39,6 +39,18 @@ Incident Command writes (status / events / evidence) use `_get_scoped_incident` 
 
 Approval inbox (`/api/v1/approvals`) is org/site scoped: Operators may `approval.request`; Reviewers/Admins may `approval.review`. Rows persist in `approval_requests` (see [engineering/APPROVAL_PERSISTENCE.md](engineering/APPROVAL_PERSISTENCE.md)).
 
+## AVIOPEC overlay
+
+Aviation jobs (technician, inspector, supervisor, …) are stored on `aviopec_profiles` and **intersected** with the session role. Findings APIs enforce `finding.*` / `work.*` / `inspection.*` in `backend/app/findings/authz.py`. See [PERMISSIONS.md](../PERMISSIONS.md) and [WORKFLOWS.md](../WORKFLOWS.md).
+
+## Future
+
+Organization membership gates all tenant data. Fleet → aircraft → ATA → work package → work order → job card → task chain is enforced by org ownership checks on each resource.
+
+Incident Command writes (status / events / evidence) use `_get_scoped_incident` (404 on cross-tenant UUID). WebSocket incident events are org/site scoped. See [engineering/TENANT_ISOLATION.md](engineering/TENANT_ISOLATION.md).
+
+Approval inbox (`/api/v1/approvals`) is org/site scoped: Operators may `approval.request`; Reviewers/Admins may `approval.review`. Rows persist in `approval_requests` (see [engineering/APPROVAL_PERSISTENCE.md](engineering/APPROVAL_PERSISTENCE.md)).
+
 ## Future
 
 Individual permission overrides, ATA-scoped grants, fleet-scoped grants, and department/team/position binding beyond membership roles.

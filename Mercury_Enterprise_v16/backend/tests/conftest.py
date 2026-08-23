@@ -8,6 +8,13 @@ TEST_AUTH_PASSWORD = os.environ.setdefault(
     "ci-test-password-not-for-production",
 )
 os.environ.setdefault("MERCURY_ENV", "development")
+# Isolate SQLite tests from a running local server that may hold mercury.db.
+# PostgreSQL DATABASE_URL is left unchanged. Set MERCURY_TEST_KEEP_DATABASE_URL=1 to skip.
+_db_url = os.environ.get("DATABASE_URL", "").strip()
+if os.environ.get("MERCURY_TEST_KEEP_DATABASE_URL", "").strip() not in {"1", "true", "yes"}:
+    if not _db_url.startswith(("postgresql", "postgres")):
+        _test_db = Path(__file__).resolve().parent / "_mercury_pytest.db"
+        os.environ["DATABASE_URL"] = f"sqlite:///{_test_db.as_posix()}"
 # Disable app-layer rate limits for the test suite (individual tests re-enable as needed).
 os.environ.setdefault("MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE", "0")
 os.environ.setdefault("MERCURY_RATE_LIMIT_API_PER_MINUTE", "0")
@@ -40,6 +47,7 @@ from app.main import (
     seed_event_fabric,
     seed_publications,
     seed_work_orders,
+    seed_aviopec_demo,
 )
 
 ensure_schema()
@@ -60,6 +68,7 @@ seed_network()
 seed_twin()
 seed_plugins()
 seed_event_fabric()
+seed_aviopec_demo()
 seed_demo()
 
 

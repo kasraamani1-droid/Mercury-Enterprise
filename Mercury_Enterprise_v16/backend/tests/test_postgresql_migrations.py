@@ -19,7 +19,7 @@ from alembic.script import ScriptDirectory
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_ROOT / "alembic" / "versions"
-EXPECTED_HEAD = "20260819_0023"
+EXPECTED_HEAD = "20260821_0025"
 REVISION_FILE_RE = re.compile(r"^202\d{5}_\d{4}_.+\.py$")
 
 
@@ -53,7 +53,7 @@ def test_alembic_single_linear_head() -> None:
     heads = script.get_heads()
     assert heads == [EXPECTED_HEAD], f"expected single head {EXPECTED_HEAD}, got {heads}"
     revisions = list(script.walk_revisions())
-    assert len(revisions) >= 23
+    assert len(revisions) >= 24
     # Linear: each revision (except base) has exactly one parent; no branches.
     for rev in revisions:
         if rev.revision == "20260810_0001":
@@ -102,6 +102,19 @@ def test_clean_install_upgrade_to_head(tmp_path: Path) -> None:
     assert current.returncode == 0, current.stderr
     assert EXPECTED_HEAD in current.stdout
 
+    from sqlalchemy import create_engine, inspect
+
+    engine = create_engine(url)
+    try:
+        insp = inspect(engine)
+        tables = set(insp.get_table_names())
+        assert "aviopec_events" in tables
+        assert "ops_findings" in tables
+        user_cols = {c["name"] for c in insp.get_columns("org_users")}
+        assert {"first_name", "last_name", "employee_number", "job_title", "primary_facility_id"} <= user_cols
+    finally:
+        engine.dispose()
+
 
 def test_upgrade_is_idempotent_at_head(tmp_path: Path) -> None:
     db_path = tmp_path / "idempotent.db"
@@ -125,7 +138,7 @@ def test_rollback_one_revision_then_reupgrade(tmp_path: Path) -> None:
     assert downgraded.returncode == 0, downgraded.stdout + "\n" + downgraded.stderr
     after_down = _run_alembic("current", database_url=url)
     assert after_down.returncode == 0, after_down.stderr
-    assert "20260814_0022" in after_down.stdout
+    assert "20260821_0024" in after_down.stdout
     assert EXPECTED_HEAD not in after_down.stdout
 
     reupgraded = _run_alembic("upgrade", "head", database_url=url)
@@ -207,7 +220,8 @@ def test_engine_kwargs_sqlite_omits_queue_pool_size() -> None:
     assert kwargs["pool_pre_ping"] is True
     assert "pool_size" not in kwargs
     assert "pool_recycle" not in kwargs
-    assert kwargs["connect_args"] == {"check_same_thread": False}
+    assert kwargs["connect_args"]["check_same_thread"] is False
+    assert kwargs["connect_args"]["timeout"] == 30.0
 
 
 def test_orm_metadata_indexes_constraints_foreign_keys() -> None:

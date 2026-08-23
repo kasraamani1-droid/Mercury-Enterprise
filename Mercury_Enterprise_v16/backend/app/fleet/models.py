@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -150,6 +150,9 @@ class Aircraft(Base):
     manufacturer_serial: Mapped[str] = mapped_column(String(120), default="")
     year_built: Mapped[int | None] = mapped_column(Integer, nullable=True)
     home_base_site_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    current_location: Mapped[str] = mapped_column(String(200), default="")
+    total_time: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
+    total_cycles: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

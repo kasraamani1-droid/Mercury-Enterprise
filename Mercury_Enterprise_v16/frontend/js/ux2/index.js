@@ -32,7 +32,14 @@ function renderSidebar() {
   const pins = new Set(getPins());
   const favs = new Set(getFavorites());
   root.innerHTML = navSections().map((section) => {
-    const items = section.items
+    const visible = section.items.filter((item) => {
+      if (!item.perm) return true;
+      const granted = window.__aviopecGranted;
+      if (!Array.isArray(granted)) return true;
+      return granted.includes("*") || granted.includes(item.perm);
+    });
+    if (!visible.length) return "";
+    const items = visible
       .map((item) => {
         const pinned = pins.has(item.id);
         const fav = favs.has(item.id);
@@ -339,6 +346,7 @@ export function initializeUx2(options = {}) {
   bindChrome();
   bindShortcuts();
   renderSidebar();
+  window.addEventListener("aviopec-nav", () => renderSidebar());
 
   const hash = (location.hash || "").replace(/^#\/?/, "");
   if (hash.startsWith("object/")) {

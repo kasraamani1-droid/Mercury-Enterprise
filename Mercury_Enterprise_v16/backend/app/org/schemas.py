@@ -23,6 +23,10 @@ class OrganizationCreate(BaseModel):
     organization_id: str = Field(min_length=2, max_length=80)
     name: str = Field(min_length=2, max_length=200)
     code: str = Field(min_length=2, max_length=40)
+    legal_name: str = ""
+    display_name: str = ""
+    organization_type: str = "other"
+    country: str = ""
 
 
 class OrganizationOut(BaseModel):
@@ -31,6 +35,10 @@ class OrganizationOut(BaseModel):
     name: str
     code: str
     status: str
+    legal_name: str = ""
+    display_name: str = ""
+    organization_type: str = "other"
+    country: str = ""
 
 
 class SiteCreate(BaseModel):
@@ -39,6 +47,9 @@ class SiteCreate(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     code: str = Field(min_length=2, max_length=40)
     timezone: str = "UTC"
+    airport_code: str = ""
+    city: str = ""
+    country: str = ""
 
 
 class SiteOut(BaseModel):
@@ -48,6 +59,9 @@ class SiteOut(BaseModel):
     code: str
     status: str
     timezone: str = "UTC"
+    airport_code: str = ""
+    city: str = ""
+    country: str = ""
 
 
 class DepartmentCreate(BaseModel):
@@ -89,6 +103,11 @@ class UserCreate(BaseModel):
     email: str = ""
     oidc_issuer: str = ""
     oidc_subject: str = ""
+    first_name: str = ""
+    last_name: str = ""
+    employee_number: str = ""
+    job_title: str = ""
+    primary_facility_id: str | None = None
 
 
 class UserOut(BaseModel):
@@ -100,6 +119,11 @@ class UserOut(BaseModel):
     oidc_issuer: str = ""
     oidc_subject: str = ""
     oidc_bound: bool = False
+    first_name: str = ""
+    last_name: str = ""
+    employee_number: str = ""
+    job_title: str = ""
+    primary_facility_id: str | None = None
 
 
 class OidcBind(BaseModel):

@@ -114,6 +114,10 @@ class AircraftCreate(BaseModel):
     registration_country: str = ""
     notes: str = ""
     organization_id: str | None = None
+    current_location: str = ""
+    total_time: float = Field(default=0, ge=0)
+    total_cycles: int = Field(default=0, ge=0)
+    facility_id: str | None = None
 
 
 class AircraftOut(BaseModel):
@@ -130,6 +134,12 @@ class AircraftOut(BaseModel):
     notes: str
     status: str
     current_registration: str | None = None
+    current_location: str = ""
+    total_time: float = 0
+    total_cycles: int = 0
+    facility_id: str | None = None
+    manufacturer: str | None = None
+    model: str | None = None
 
 
 class AircraftStatusUpdate(BaseModel):

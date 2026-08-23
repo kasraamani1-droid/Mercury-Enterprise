@@ -97,6 +97,25 @@ PERMISSIONS_BY_ROLE: dict[Role, set[str]] = {
         "plugins.manage",
         "event_fabric.read",
         "event_fabric.manage",
+        "finding.read",
+        "finding.create",
+        "finding.edit",
+        "finding.assign",
+        "finding.change_priority",
+        "finding.close",
+        "work.perform",
+        "work.edit",
+        "work.sign",
+        "inspection.submit",
+        "technical_record.view",
+        "technical_record.export",
+        "timeline.view",
+        "organization.manage",
+        "facility.manage",
+        "user.create",
+        "user.manage",
+        "aircraft.create",
+        "aircraft.edit",
     },
     Role.REVIEWER: {
         "approval.review",
@@ -140,6 +159,14 @@ PERMISSIONS_BY_ROLE: dict[Role, set[str]] = {
         "twin.read",
         "plugins.read",
         "event_fabric.read",
+        "finding.read",
+        "inspection.submit",
+        "inspection.accept",
+        "inspection.reject",
+        "inspection.read",
+        "technical_record.view",
+        "timeline.view",
+        "audit.view",
     },
     Role.VIEWER: {
         "reports.read",
@@ -174,6 +201,9 @@ PERMISSIONS_BY_ROLE: dict[Role, set[str]] = {
         "twin.read",
         "plugins.read",
         "event_fabric.read",
+        "finding.read",
+        "technical_record.view",
+        "timeline.view",
     },
 }
 
@@ -194,6 +224,15 @@ PERSONA_PERMISSIONS: dict[str, set[str]] = {
         "signature.create",
         "logbook.read",
         "logistics.read",
+        "finding.read",
+        "finding.create",
+        "finding.edit",
+        "work.perform",
+        "work.edit",
+        "work.sign",
+        "inspection.submit",
+        "technical_record.view",
+        "timeline.view",
     },
     "store": {
         "publication.read",
@@ -226,6 +265,13 @@ PERSONA_PERMISSIONS: dict[str, set[str]] = {
         "logistics.read",
         "logistics.manage",
         "logistics.stores",
+        "finding.read",
+        "finding.create",
+        "finding.assign",
+        "finding.change_priority",
+        "finding.close",
+        "work.perform",
+        "timeline.view",
     },
     "manager": {
         "publication.read",
@@ -269,6 +315,13 @@ PERSONA_PERMISSIONS: dict[str, set[str]] = {
         "task.read",
         "work_order.read",
         "work_order.execute",
+        "finding.read",
+        "inspection.read",
+        "inspection.accept",
+        "inspection.reject",
+        "technical_record.view",
+        "timeline.view",
+        "audit.view",
     },
     "aca": {
         "publication.read",
@@ -325,3 +378,18 @@ def persona_permissions(persona: str | None) -> set[str]:
     if not persona:
         return set()
     return set(PERSONA_PERMISSIONS.get(persona.strip().lower(), set()))
+
+
+def _merge_aviopec_grants() -> None:
+    """Additive AVIOPEC permission names. Job titles are not authorization."""
+    from ..aviopec.permissions import GRANTS_BY_ROLE, ORGANIZATION_MANAGE, USER_MANAGE
+
+    PERMISSIONS_BY_ROLE[Role.OPERATOR].update(GRANTS_BY_ROLE["Operator"])
+    PERMISSIONS_BY_ROLE[Role.OPERATOR].difference_update(
+        {ORGANIZATION_MANAGE, USER_MANAGE, "user.create", "finding.close"}
+    )
+    PERMISSIONS_BY_ROLE[Role.REVIEWER].update(GRANTS_BY_ROLE["Reviewer"])
+    PERMISSIONS_BY_ROLE[Role.VIEWER].update(GRANTS_BY_ROLE["Viewer"])
+
+
+_merge_aviopec_grants()

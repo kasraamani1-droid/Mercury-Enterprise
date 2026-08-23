@@ -106,6 +106,9 @@ from .plugins.router import router as plugins_router
 from .plugins.service import PluginService
 from .event_fabric.router import router as event_fabric_router
 from .event_fabric.service import EventFabricService
+from .aviopec.router import router as aviopec_router
+from .findings.router import router as findings_router
+from .findings.seed import seed_aviopec
 from .connectors.manager import connector_manager
 from .connectors.models import ConnectorState
 from .websocket.manager import manager
@@ -367,6 +370,15 @@ def seed_event_fabric() -> None:
     db = SessionLocal()
     try:
         EventFabricService(db).seed("org-aviation-east")
+    finally:
+        db.close()
+
+
+def seed_aviopec_demo() -> None:
+    """Idempotent AVIOPEC Alpha demo tenant (findings workflow)."""
+    db = SessionLocal()
+    try:
+        seed_aviopec(db)
     finally:
         db.close()
 
@@ -719,6 +731,7 @@ async def lifespan(app: FastAPI):
     seed_twin()
     seed_plugins()
     seed_event_fabric()
+    seed_aviopec_demo()
     seed_demo()
     timeline_manager.add_event(
         event_type="mission.started",
@@ -792,6 +805,8 @@ app.include_router(network_router)
 app.include_router(twin_router)
 app.include_router(plugins_router)
 app.include_router(event_fabric_router)
+app.include_router(aviopec_router)
+app.include_router(findings_router)
 
 
 def custom_openapi():

@@ -7,7 +7,8 @@ const workspaces=[
   "command","digitalTwin","radar","executive","history","admin","cloud","integrations","compliance",
   "maintenance","planning","logistics",
   "home","context","aircraft","fleet","workOrders","logbook","engineering","inventory","marketplace",
-  "assetTwin","authority","organization","ai","developer"
+  "assetTwin","authority","organization","ai","developer",
+  "aviopecDash","findings","myWork","quality","technicalRecords","aviopecTimeline","aviopecAi"
 ];
 let serverAudits=[];
 let historyRows=[];

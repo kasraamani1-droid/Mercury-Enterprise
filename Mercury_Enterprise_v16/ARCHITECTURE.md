@@ -59,7 +59,8 @@ Backend port `8000` is **not** published on the host in production Compose. Scal
 | **Enterprise Event Fabric (Program 17)** | `backend/app/event_fabric/` (catalog, store, DLQ, replay) |
 | Shared AEOS primitives | `backend/app/shared/` |
 | WebSocket manager | `backend/app/websocket/` |
-| Persistence models | `backend/app/models.py` |
+| **AVIOPEC Alpha (findings / quality workflow)** | `backend/app/findings/` |
+| **AVIOPEC tenant overlay** | `backend/app/aviopec/` |
 | API contracts | `backend/app/schemas.py` |
 | Decision engine (advisory) | `backend/app/decision/` |
 | Audit / reporting / connectors | `backend/app/audit.py`, `reporting.py`, `connectors/` |
@@ -81,6 +82,7 @@ Backend port `8000` is **not** published on the host in production Compose. Scal
 - **Platform foundation:** Shared identity/API keys/PATs/MFA enrollment, org facilities/BUs/cost centers, RBAC templates/custom roles/temp access, generic workflow engine, notifications, versioned files, global search, settings/feature flags (see [docs/PLATFORM_OVERVIEW.md](docs/PLATFORM_OVERVIEW.md))
 - **AI-ready (not implemented):** Document index / embedding / knowledge cross-ref stubs under maintenance APIs — no RAG/OCR in this release
 - **Observability:** JSON logs, `/health` `/ready` `/live`, Prometheus `/metrics`, admin audit APIs
+- **AVIOPEC Alpha:** Multi-tenant finding workflow (assign → work → sign → inspect → close), technical records, aircraft timeline from `ops_events`. See [WORKFLOWS.md](WORKFLOWS.md), [API.md](API.md), [PERMISSIONS.md](PERMISSIONS.md), [DATABASE.md](DATABASE.md), [AVIOPEC_ROADMAP.md](AVIOPEC_ROADMAP.md).
 - **Security edge:** TLS 1.2+, security headers, rate limits (see [SECURITY.md](SECURITY.md))
 
 ## Target platform (future)

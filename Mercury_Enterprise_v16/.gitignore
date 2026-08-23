@@ -26,6 +26,8 @@ _cycle*_ci.db
 
 # Database / runtime SQLite
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 mercury.db

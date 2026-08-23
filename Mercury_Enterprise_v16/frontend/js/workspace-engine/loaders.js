@@ -27,6 +27,7 @@ async function softGet(path) {
 export async function loadObjectRecord(type, id) {
   const routes = {
     aircraft: `/fleet/aircraft/${encodeURIComponent(id)}`,
+    opsFinding: `/findings/${encodeURIComponent(id)}`,
     workOrder: `/work-orders/orders/${encodeURIComponent(id)}`,
     jobCard: `/work-orders/job-cards/${encodeURIComponent(id)}`,
     component: `/components/serialized/${encodeURIComponent(id)}`,
@@ -186,6 +187,12 @@ export async function loadRelatedBundle(type, id, record) {
     const twinList = listify(twins.data);
     bundle.twin = matchTwinToEntity(twinList, { entityId: id, entityType: "aircraft" });
     if (bundle.twin?.id) await hydrateTwinDetails(bundle, bundle.twin.id, { asPrimaryTimeline: false });
+    const opsFindings = await softGet(`/findings?aircraft_id=${encodeURIComponent(id)}&limit=50`);
+    const opsTimeline = await softGet(`/aircraft/${encodeURIComponent(id)}/timeline`);
+    bundle.opsFindingsLoad = { ok: opsFindings.ok, status: opsFindings.status, error: opsFindings.error || "" };
+    bundle.opsFindings = listify(opsFindings.data);
+    bundle.opsTimelineLoad = { ok: opsTimeline.ok, status: opsTimeline.status, error: opsTimeline.error || "" };
+    bundle.opsTimeline = listify(opsTimeline.data);
   }
 
   if (type === "workOrder") {

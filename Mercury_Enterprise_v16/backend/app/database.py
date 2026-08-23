@@ -11,7 +11,8 @@ def is_sqlite_url(url: str | None = None) -> bool:
 
 def engine_connect_args(url: str | None = None) -> dict:
     if is_sqlite_url(url):
-        return {"check_same_thread": False}
+        # timeout is seconds; SQLite default is 5s and AVIOPEC dual-write can exceed it.
+        return {"check_same_thread": False, "timeout": 30.0}
     return {}
 
 
@@ -61,6 +62,8 @@ def import_orm_models() -> None:
     from .twin import models as twin_models  # noqa: F401
     from .plugins import models as plugin_models  # noqa: F401
     from .event_fabric import models as event_fabric_models  # noqa: F401
+    from .aviopec import models as aviopec_models  # noqa: F401
+    from .findings import models as findings_models  # noqa: F401
 
 
 def get_db():
@@ -264,3 +267,88 @@ def ensure_schema() -> None:
                     "ON org_users (oidc_issuer, oidc_subject)"
                 )
             )
+
+        # AVIOPEC foundation columns on long-lived SQLite files.
+        org_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(organizations)")).fetchall()}
+        for col, stmt in (
+            ("legal_name", "ALTER TABLE organizations ADD COLUMN legal_name VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("display_name", "ALTER TABLE organizations ADD COLUMN display_name VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("organization_type", "ALTER TABLE organizations ADD COLUMN organization_type VARCHAR(40) NOT NULL DEFAULT 'other'"),
+            ("country", "ALTER TABLE organizations ADD COLUMN country VARCHAR(80) NOT NULL DEFAULT ''"),
+        ):
+            if org_columns and col not in org_columns:
+                connection.execute(text(stmt))
+        if org_columns:
+            connection.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_organizations_organization_type ON organizations (organization_type)")
+            )
+
+        site_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(org_sites)")).fetchall()}
+        for col, stmt in (
+            ("airport_code", "ALTER TABLE org_sites ADD COLUMN airport_code VARCHAR(16) NOT NULL DEFAULT ''"),
+            ("city", "ALTER TABLE org_sites ADD COLUMN city VARCHAR(120) NOT NULL DEFAULT ''"),
+            ("country", "ALTER TABLE org_sites ADD COLUMN country VARCHAR(80) NOT NULL DEFAULT ''"),
+        ):
+            if site_columns and col not in site_columns:
+                connection.execute(text(stmt))
+        if site_columns:
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_org_sites_airport_code ON org_sites (airport_code)"))
+            connection.execute(
+                text(
+                    "UPDATE org_sites SET airport_code = code WHERE airport_code IS NULL OR airport_code = ''"
+                )
+            )
+
+        if org_user_columns:
+            for col, stmt in (
+                ("first_name", "ALTER TABLE org_users ADD COLUMN first_name VARCHAR(120) NOT NULL DEFAULT ''"),
+                ("last_name", "ALTER TABLE org_users ADD COLUMN last_name VARCHAR(120) NOT NULL DEFAULT ''"),
+                ("employee_number", "ALTER TABLE org_users ADD COLUMN employee_number VARCHAR(80) NOT NULL DEFAULT ''"),
+                ("job_title", "ALTER TABLE org_users ADD COLUMN job_title VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("primary_facility_id", "ALTER TABLE org_users ADD COLUMN primary_facility_id VARCHAR(80)"),
+            ):
+                if col not in org_user_columns:
+                    connection.execute(text(stmt))
+            connection.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_org_users_primary_facility_id ON org_users (primary_facility_id)")
+            )
+
+        ac_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(aircraft)")).fetchall()}
+        for col, stmt in (
+            ("current_location", "ALTER TABLE aircraft ADD COLUMN current_location VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("total_time", "ALTER TABLE aircraft ADD COLUMN total_time NUMERIC(12, 2) NOT NULL DEFAULT 0"),
+            ("total_cycles", "ALTER TABLE aircraft ADD COLUMN total_cycles INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if ac_columns and col not in ac_columns:
+                connection.execute(text(stmt))
+
+        org_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(organizations)")).fetchall()}
+        if org_columns:
+            for col, stmt in (
+                ("legal_name", "ALTER TABLE organizations ADD COLUMN legal_name VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("display_name", "ALTER TABLE organizations ADD COLUMN display_name VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("organization_type", "ALTER TABLE organizations ADD COLUMN organization_type VARCHAR(40) NOT NULL DEFAULT 'other'"),
+                ("country", "ALTER TABLE organizations ADD COLUMN country VARCHAR(80) NOT NULL DEFAULT ''"),
+            ):
+                if col not in org_columns:
+                    connection.execute(text(stmt))
+
+        site_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(org_sites)")).fetchall()}
+        if site_columns:
+            for col, stmt in (
+                ("airport_code", "ALTER TABLE org_sites ADD COLUMN airport_code VARCHAR(16) NOT NULL DEFAULT ''"),
+                ("city", "ALTER TABLE org_sites ADD COLUMN city VARCHAR(120) NOT NULL DEFAULT ''"),
+                ("country", "ALTER TABLE org_sites ADD COLUMN country VARCHAR(80) NOT NULL DEFAULT ''"),
+            ):
+                if col not in site_columns:
+                    connection.execute(text(stmt))
+
+        ac_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(aircraft)")).fetchall()}
+        if ac_columns:
+            for col, stmt in (
+                ("current_location", "ALTER TABLE aircraft ADD COLUMN current_location VARCHAR(200) NOT NULL DEFAULT ''"),
+                ("total_time", "ALTER TABLE aircraft ADD COLUMN total_time NUMERIC(12, 2) NOT NULL DEFAULT 0"),
+                ("total_cycles", "ALTER TABLE aircraft ADD COLUMN total_cycles INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if col not in ac_columns:
+                    connection.execute(text(stmt))

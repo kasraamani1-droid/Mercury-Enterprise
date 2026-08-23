@@ -13,6 +13,19 @@ export const NAV_SECTIONS = [
     ],
   },
   {
+    id: "aviopec",
+    label: "AVIOPEC",
+    items: [
+      { id: "aviopecDash", label: "Dashboard", icon: "▣", shortcut: "G 1", keywords: "aviopec dashboard my work quality", perm: "finding.read" },
+      { id: "findings", label: "Findings", icon: "!", shortcut: "G 2", keywords: "snag finding ata work", perm: "finding.read" },
+      { id: "myWork", label: "My Work", icon: "⚒", shortcut: "G 3", keywords: "assigned technician work", perm: "work.perform" },
+      { id: "quality", label: "Quality", icon: "✓", shortcut: "G 4", keywords: "inspection accept reject", perm: "inspection.read" },
+      { id: "technicalRecords", label: "Technical Records", icon: "▤", shortcut: "G 5", keywords: "technical record closure", perm: "technical_record.view" },
+      { id: "aviopecTimeline", label: "Timeline", icon: "↺", shortcut: "G 6", keywords: "aircraft timeline events", perm: "timeline.view" },
+      { id: "aviopecAi", label: "AI Assistant", icon: "✦", shortcut: "G 7", keywords: "advisory ata assistant", perm: "finding.read" },
+    ],
+  },
+  {
     id: "mro",
     label: "Maintenance",
     items: [

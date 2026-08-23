@@ -89,6 +89,10 @@ class OrganizationService:
             company_id=company.id,
             name="Mercury Aviation East",
             code="EAST",
+            legal_name="Mercury Aviation East Ltd.",
+            display_name="Mercury Aviation East",
+            organization_type="airline",
+            country="CA",
             status="active",
             created_at=_utcnow(),
             updated_at=_utcnow(),
@@ -98,6 +102,10 @@ class OrganizationService:
             company_id=company.id,
             name="Mercury Aviation West",
             code="WEST",
+            legal_name="Mercury Aviation West Ltd.",
+            display_name="Mercury Aviation West",
+            organization_type="airline",
+            country="CA",
             status="active",
             created_at=_utcnow(),
             updated_at=_utcnow(),
@@ -111,6 +119,9 @@ class OrganizationService:
                 organization_id=east.id,
                 name="CYUL Montréal",
                 code="CYUL",
+                airport_code="CYUL",
+                city="Montréal",
+                country="CA",
                 timezone="America/Toronto",
                 created_at=_utcnow(),
                 updated_at=_utcnow(),
@@ -120,6 +131,9 @@ class OrganizationService:
                 organization_id=east.id,
                 name="CYYZ Toronto",
                 code="CYYZ",
+                airport_code="CYYZ",
+                city="Toronto",
+                country="CA",
                 timezone="America/Toronto",
                 created_at=_utcnow(),
                 updated_at=_utcnow(),
@@ -129,6 +143,9 @@ class OrganizationService:
                 organization_id=west.id,
                 name="CYVR Vancouver",
                 code="CYVR",
+                airport_code="CYVR",
+                city="Vancouver",
+                country="CA",
                 timezone="America/Vancouver",
                 created_at=_utcnow(),
                 updated_at=_utcnow(),
@@ -251,6 +268,10 @@ class OrganizationService:
             name=row.name,
             code=row.code,
             status=row.status,
+            legal_name=getattr(row, "legal_name", "") or "",
+            display_name=getattr(row, "display_name", "") or row.name,
+            organization_type=getattr(row, "organization_type", None) or "other",
+            country=getattr(row, "country", "") or "",
         )
 
     @staticmethod
@@ -262,6 +283,9 @@ class OrganizationService:
             code=row.code,
             status=row.status,
             timezone=row.timezone,
+            airport_code=getattr(row, "airport_code", "") or row.code,
+            city=getattr(row, "city", "") or "",
+            country=getattr(row, "country", "") or "",
         )
 
     @staticmethod
@@ -299,6 +323,11 @@ class OrganizationService:
             oidc_issuer=issuer,
             oidc_subject=subject,
             oidc_bound=bool(issuer and subject),
+            first_name=getattr(row, "first_name", None) or "",
+            last_name=getattr(row, "last_name", None) or "",
+            employee_number=getattr(row, "employee_number", None) or "",
+            job_title=getattr(row, "job_title", None) or "",
+            primary_facility_id=getattr(row, "primary_facility_id", None),
         )
 
     @staticmethod
@@ -456,11 +485,16 @@ class OrganizationService:
         org_id = payload.organization_id.strip()
         if self.repo.get_organization(org_id):
             raise HTTPException(status_code=409, detail="Organization already exists")
+        name = payload.name.strip()
         row = Organization(
             id=org_id,
             company_id=payload.company_id,
-            name=payload.name.strip(),
+            name=name,
             code=payload.code.strip().upper(),
+            legal_name=(payload.legal_name or name).strip(),
+            display_name=(payload.display_name or name).strip(),
+            organization_type=(payload.organization_type or "other").strip().lower() or "other",
+            country=(payload.country or "").strip(),
             created_at=_utcnow(),
             updated_at=_utcnow(),
         )
@@ -481,6 +515,9 @@ class OrganizationService:
             name=payload.name.strip(),
             code=payload.code.strip().upper(),
             timezone=payload.timezone or "UTC",
+            airport_code=(payload.airport_code or payload.code).strip().upper(),
+            city=(payload.city or "").strip(),
+            country=(payload.country or "").strip(),
             created_at=_utcnow(),
             updated_at=_utcnow(),
         )
@@ -539,6 +576,11 @@ class OrganizationService:
             username=username,
             display_name=(payload.display_name or username).strip(),
             email=(payload.email or "").strip(),
+            first_name=(payload.first_name or "").strip(),
+            last_name=(payload.last_name or "").strip(),
+            employee_number=(payload.employee_number or "").strip(),
+            job_title=(payload.job_title or "").strip(),
+            primary_facility_id=payload.primary_facility_id,
             password_hash=hash_password(password),
             platform_role=Role.VIEWER.value,
             oidc_issuer=issuer or None,

@@ -29,6 +29,7 @@ import { initializeLogistics } from "./logistics.js";
 import { initializeLibrary } from "./library.js";
 import { initializePersonnel } from "./personnel.js";
 import { initializeTwin } from "./twin.js";
+import { initializeAviopec } from "./aviopec.js";
 import { initializeWebSocket } from "./websocket.js";
 import { initializeUx2, setSimWorkspacesVisible } from "./ux2/index.js";
 let currentSession = null;
@@ -611,6 +612,7 @@ async function initialize(){
     initial: "home",
     onNavigate: (id) => showWorkspace(id),
   });
+  initializeAviopec();
   initializeWebSocket();
   updateFusion();
   updateThreatMatrix();

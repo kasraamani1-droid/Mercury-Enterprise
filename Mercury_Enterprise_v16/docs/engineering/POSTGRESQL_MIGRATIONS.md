@@ -24,8 +24,8 @@
 
 ## Current head
 
-- **Head revision:** `20260819_0023` (OIDC issuer/subject on `org_users`)
-- **Chain:** linear, single head, baseline `20260810_0001` → … → `20260819_0023` (23 revisions)
+- **Head revision:** `20260821_0025` (AVIOPEC foundation events + user profile fields; `20260821_0024` added finding tables and org/site/aircraft columns)
+- **Chain:** linear, single head, baseline `20260810_0001` → … → `20260821_0025`
 - **History:** `cd backend && python -m alembic history`
 
 ## Clean install (PostgreSQL)
@@ -104,7 +104,7 @@ CI also exercises `alembic downgrade base` then `upgrade head` on a disposable S
 | Row locks | `SELECT … FOR UPDATE` compiles on PostgreSQL; SQLite ignores it |
 | Search | SQLAlchemy `.ilike()` → `ILIKE` on Postgres, `LIKE` on SQLite |
 
-SQLite development engines omit QueuePool size/recycle (check_same_thread only).
+SQLite development engines omit QueuePool size/recycle (`check_same_thread` plus a 30s busy timeout so dual-write tests do not fail at the default 5s).
 
 ## Production configuration checklist
 

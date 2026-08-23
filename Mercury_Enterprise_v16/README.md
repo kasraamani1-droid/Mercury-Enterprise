@@ -15,6 +15,11 @@ Mercury is a **working, production-oriented source foundation** of the Mercury c
 | [INSTALL.md](INSTALL.md) | Local and container install |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Production Compose / HTTPS deployment |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Runtime topology and modules |
+| [DATABASE.md](DATABASE.md) | AVIOPEC operational data model |
+| [API.md](API.md) | AVIOPEC REST overlay and finding workflow |
+| [PERMISSIONS.md](PERMISSIONS.md) | Aviation role overlay and granular permissions |
+| [WORKFLOWS.md](WORKFLOWS.md) | Finding, inspection, sign-off, closure |
+| [AVIOPEC_ROADMAP.md](AVIOPEC_ROADMAP.md) | Alpha scope and later modules |
 | [docs/PLATFORM_OVERVIEW.md](docs/PLATFORM_OVERVIEW.md) | Program A — shared enterprise platform foundation |
 | [docs/architecture/DOMAIN_MODEL.md](docs/architecture/DOMAIN_MODEL.md) | Canonical AEOS domain ownership map |
 | [docs/architecture/PRODUCTION_READINESS.md](docs/architecture/PRODUCTION_READINESS.md) | AEOS architecture production readiness report |
@@ -96,6 +101,21 @@ Mercury is a **working, production-oriented source foundation** of the Mercury c
 2. `STOP_MERCURY.bat` if needed, then `CHECK_SYSTEM.bat`, then `START_ALL.bat`.
 3. Open `http://localhost:3000` and sign in with your configured operator password.
 4. API docs: `http://127.0.0.1:8000/docs` (local dual-process; `config.local.js` points the UI at `:8000`).
+
+### AVIOPEC Alpha demo
+
+Switch organization to **AVIOPEC Demo Aviation** (or sign in as an AVIOPEC operator). Password is `MERCURY_AUTH_PASSWORD`.
+
+| Operator | Job |
+|----------|-----|
+| `aviopec-supervisor` | Assign / close findings |
+| `aviopec-tech` | Work, references, sign-off |
+| `aviopec-inspector` | Accept / reject inspection |
+| `aviopec-admin` | Platform admin (switch org to `org-aviopec-demo`) |
+
+Aircraft: Challenger 3500 **C-GAVP** / MSN 20999 at YUL Maintenance Centre.
+
+Tests: `cd backend && python -m pytest tests/test_aviopec_alpha.py tests/test_aviopec_foundation.py -q`
 
 ## Container start (PostgreSQL)
 

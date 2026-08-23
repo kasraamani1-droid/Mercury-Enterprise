@@ -53,6 +53,7 @@ import {
   renderTwinRelationships,
   renderTwinReliability,
 } from "./twin-ops.js";
+import { renderAircraftOpsFindings, renderOpsFindingWorkspace } from "./aviopec-ops.js";
 
 export function renderShellSkeleton() {
   return `
@@ -170,6 +171,12 @@ export function renderMainTab(session, typeDef, record, bundle, tabId) {
   }
   if (session.type === "finding" && (tabId === "overview" || tabId === "disposition" || tabId === "related")) {
     return renderFindingWorkspace(session, record, bundle);
+  }
+  if (session.type === "opsFinding" && (tabId === "overview" || tabId === "history")) {
+    return renderOpsFindingWorkspace(session, record, bundle);
+  }
+  if (session.type === "aircraft" && tabId === "opsFindings") {
+    return renderAircraftOpsFindings(session, bundle);
   }
   if (session.type === "check" && tabId === "overview") {
     return renderCheckWorkspace(session, record, bundle);

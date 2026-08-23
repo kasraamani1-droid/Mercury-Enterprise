@@ -19,6 +19,7 @@ export const OBJECT_TYPES = {
       { id: "configuration", label: "Configuration" },
       { id: "digitalTwin", label: "Digital Twin" },
       { id: "maintenance", label: "Maintenance" },
+      { id: "opsFindings", label: "Ops Findings" },
       { id: "workOrders", label: "Work Orders" },
       { id: "history", label: "History" },
       { id: "logbook", label: "Logbook" },
@@ -170,6 +171,20 @@ export const OBJECT_TYPES = {
       { id: "pin", label: "Pin object" },
     ],
     resolveLabel: (o) => o.defect_number || o.code || o.title || o.id,
+  },
+  opsFinding: {
+    type: "opsFinding",
+    label: "Ops Finding",
+    icon: "!",
+    tabs: [
+      { id: "overview", label: "Workflow" },
+      { id: "history", label: "History" },
+      { id: "aiAssistant", label: "AI Assistant" },
+    ],
+    quickActions: [
+      { id: "pin", label: "Pin object" },
+    ],
+    resolveLabel: (o) => o.finding_number || o.finding?.finding_number || o.title || o.id,
   },
   check: {
     type: "check",
