@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..shared import clamp_page
 from .models import (
+    AviopecInspectionPolicy,
     AviopecNumberingRule,
     AviopecProfile,
     Finding,
@@ -16,7 +17,9 @@ from .models import (
     OperationalEvent,
     OpsAttachment,
     OpsSignature,
+    RecordAmendment,
     TechnicalRecord,
+    TechnicalRecordRevision,
     TechnicalReference,
     WorkItem,
     WorkItemDependency,
@@ -60,7 +63,6 @@ class FindingsRepository:
             select(AviopecProfile).where(
                 AviopecProfile.organization_id == organization_id,
                 AviopecProfile.username == username,
-                AviopecProfile.status == "active",
             )
         )
 
@@ -286,6 +288,68 @@ class FindingsRepository:
     def get_technical_record(self, record_id: str) -> TechnicalRecord | None:
         return self.db.get(TechnicalRecord, record_id)
 
+    def list_technical_record_revisions(self, finding_id: str) -> list[TechnicalRecordRevision]:
+        return list(
+            self.db.scalars(
+                select(TechnicalRecordRevision)
+                .where(TechnicalRecordRevision.finding_id == finding_id)
+                .order_by(TechnicalRecordRevision.revision.asc())
+            ).all()
+        )
+
+    def latest_technical_record_revision(self, finding_id: str) -> TechnicalRecordRevision | None:
+        return self.db.scalar(
+            select(TechnicalRecordRevision)
+            .where(TechnicalRecordRevision.finding_id == finding_id)
+            .order_by(TechnicalRecordRevision.revision.desc())
+        )
+
+    def list_amendments(self, technical_record_id: str) -> list[RecordAmendment]:
+        return list(
+            self.db.scalars(
+                select(RecordAmendment)
+                .where(RecordAmendment.technical_record_id == technical_record_id)
+                .order_by(RecordAmendment.occurred_at.asc())
+            ).all()
+        )
+
+    def get_inspection_policy(
+        self,
+        organization_id: str,
+        *,
+        policy_code: str = "independent_inspection",
+        scope_type: str = "organization",
+        scope_value: str = "",
+    ) -> AviopecInspectionPolicy | None:
+        return self.db.scalar(
+            select(AviopecInspectionPolicy).where(
+                AviopecInspectionPolicy.organization_id == organization_id,
+                AviopecInspectionPolicy.policy_code == policy_code,
+                AviopecInspectionPolicy.scope_type == scope_type,
+                AviopecInspectionPolicy.scope_value == (scope_value or ""),
+            )
+        )
+
+    def list_inspection_policies(self, organization_id: str) -> list[AviopecInspectionPolicy]:
+        return list(
+            self.db.scalars(
+                select(AviopecInspectionPolicy)
+                .where(AviopecInspectionPolicy.organization_id == organization_id)
+                .order_by(AviopecInspectionPolicy.policy_code, AviopecInspectionPolicy.scope_type)
+            ).all()
+        )
+
+    def count_signatures_for_username(self, organization_id: str, username: str) -> int:
+        return int(
+            self.db.scalar(
+                select(func.count()).select_from(OpsSignature).where(
+                    OpsSignature.organization_id == organization_id,
+                    OpsSignature.username == username,
+                )
+            )
+            or 0
+        )
+
     def list_technical_records(
         self, *, organization_id: str, aircraft_id: str | None = None, limit: int | None = 100, offset: int | None = 0
     ) -> list[TechnicalRecord]:
@@ -309,6 +373,7 @@ class FindingsRepository:
         until: datetime | None = None,
         limit: int | None = 200,
         offset: int | None = 0,
+        newest_first: bool = False,
     ) -> list[OperationalEvent]:
         from .constants import EVENT_TYPE_ALIASES
 
@@ -331,9 +396,8 @@ class FindingsRepository:
             stmt = stmt.where(OperationalEvent.occurred_at >= since)
         if until is not None:
             stmt = stmt.where(OperationalEvent.occurred_at <= until)
-        return list(
-            self.db.scalars(stmt.order_by(OperationalEvent.occurred_at.asc()).offset(off).limit(lim)).all()
-        )
+        order = OperationalEvent.occurred_at.desc() if newest_first else OperationalEvent.occurred_at.asc()
+        return list(self.db.scalars(stmt.order_by(order).offset(off).limit(lim)).all())
 
     def list_transitions(self, finding_id: str) -> list[FindingTransition]:
         return list(

@@ -17,8 +17,10 @@ from .schemas import (
     FindingCloseRequest,
     FindingCreate,
     FindingUpdate,
+    FindingReopenRequest,
     InspectionDecisionRequest,
     MaintenanceActionCreate,
+    RecordAmendRequest,
     TechnicalReferenceCreate,
     WorkItemBlockRequest,
     WorkItemCompleteRequest,
@@ -156,6 +158,16 @@ def cancel_finding(
     db: Session = Depends(get_db),
 ):
     return _svc(db).cancel_finding(finding_id, payload, session)
+
+
+@router.post("/api/v1/findings/{finding_id}/reopen")
+def reopen_finding(
+    finding_id: str,
+    payload: FindingReopenRequest,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).reopen_finding(finding_id, payload, session)
 
 
 @router.post("/api/v1/findings/{finding_id}/work-items", status_code=201)
@@ -339,6 +351,16 @@ def get_record(
     db: Session = Depends(get_db),
 ):
     return _svc(db).get_record(record_id, session)
+
+
+@router.post("/api/v1/technical-records/{record_id}/amendments", status_code=201)
+def amend_record(
+    record_id: str,
+    payload: RecordAmendRequest,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).amend_record(record_id, payload, session)
 
 
 @router.get("/api/v1/ops/events")

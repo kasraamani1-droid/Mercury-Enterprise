@@ -107,6 +107,7 @@ from .plugins.service import PluginService
 from .event_fabric.router import router as event_fabric_router
 from .event_fabric.service import EventFabricService
 from .aviopec.router import router as aviopec_router
+from .aviopec.admin_router import router as aviopec_admin_router
 from .findings.router import router as findings_router
 from .findings.seed import seed_aviopec
 from .connectors.manager import connector_manager
@@ -806,6 +807,7 @@ app.include_router(twin_router)
 app.include_router(plugins_router)
 app.include_router(event_fabric_router)
 app.include_router(aviopec_router)
+app.include_router(aviopec_admin_router)
 app.include_router(findings_router)
 
 

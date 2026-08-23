@@ -1,6 +1,6 @@
 # AVIOPEC Current Architecture
 
-**Inspected:** 2026-08-21  
+**Inspected:** 2026-08-22  
 **Repository:** Mercury Enterprise V2.0 (package 16.0.0)  
 **Product overlay:** AVIOPEC — Aviation Operations Platform Ecosystem  
 
@@ -45,7 +45,7 @@ Dependencies (`backend/requirements.txt`): FastAPI, Uvicorn, SQLAlchemy 2, Alemb
 | Production | **PostgreSQL** via `DATABASE_URL=postgresql+psycopg://…` |
 | Local / pytest | **SQLite** default `sqlite:///./mercury.db`; `ensure_schema()` + `create_all` |
 | ORM | **SQLAlchemy 2.0** mapped classes (`Mapped` / `mapped_column`) |
-| Migrations | Alembic under `backend/alembic/versions/` (linear chain; head `20260821_0026`) |
+| Migrations | Alembic under `backend/alembic/versions/` (linear chain; head `20260822_0027`) |
 | IDs | String PKs (`uid()` UUID or stable public ids such as `org-aviation-east`) |
 
 ### Authentication
@@ -151,6 +151,7 @@ These already work in the repository (APIs + seed data + tests, except the two d
 18. **Security edge** — CORS allow-list, CSRF, security headers, TLS profile, secret gating in production.
 19. **AVIOPEC tenant overlay** — `/api/v1/aviopec` organizations, facilities, membership-scoped users, aircraft, GET-only events, permission catalog; server-side org isolation.
 20. **AVIOPEC operational findings** — `/api/v1/findings` and related work/inspection/record APIs in `backend/app/findings/` (distinct from deferred defects).
+21. **AVIOPEC administration & record control** — `/api/v1/aviopec/admin` organization/facility/personnel/numbering/inspection-policy/authorizations/audit; controlled reopen (`REOPENED`) and technical-record amendments/revisions.
 
 ---
 
@@ -172,7 +173,8 @@ These already work in the repository (APIs + seed data + tests, except the two d
 | Work (MRO) | `work_orders`, `job_cards`, `maintenance_tasks` | Existing Mercury execution path. |
 | Signatures (AVIOPEC) | `ops_signatures` | Immutable finding/work sign-off snapshots. |
 | Inspection (AVIOPEC) | `ops_inspection_cycles` | Accept/reject/rework cycles. |
-| Technical record (AVIOPEC) | `ops_technical_records` | Closure snapshot. |
+| Technical record (AVIOPEC) | `ops_technical_records` + `ops_technical_record_revisions` + `ops_record_amendments` | Original snapshot is never overwritten. Revisions on reclose. Amendments are annotations. |
+| Inspection policy | `organizations.independent_inspection_required` + `aviopec_inspection_policies` | Alpha enforcement is organization-scoped. |
 | Technical record (MRO) | `technical_log_entries` | Existing logbook. |
 | Domain events | Canonical `ops_events`; overlay `aviopec_events` dual-writes | Aircraft timeline reads `ops_events`. `GET /api/v1/ops/events` is the ops audit list. |
 | Timeline | `timeline_events` (incidents) plus findings `/api/v1/aircraft/{id}/timeline` from `ops_events` | Incident timeline is the wrong aggregate for maintenance. |
@@ -266,6 +268,8 @@ Do not rewrite or replace these; AVIOPEC should **extend** them:
 - Foundation overlay isolation/permission tests live in `tests/test_aviopec_foundation.py`.
 - Finding E2E + east-operator isolation live in `tests/test_aviopec_alpha.py`.
 - Hardening matrix (nested IDOR, eligibility, numbering, timeline filters) live in `tests/test_aviopec_hardening.py`.
+- Administration / reopen / amendment / numbering preview live in `tests/test_aviopec_admin.py`.
+- Pytest sets `MERCURY_EVENT_FABRIC_DUAL_WRITE=0` so SQLite request transactions are not locked by a second Event Fabric session. Production dual-write remains enabled by default.
 - Closed-loop C-GMEA walk uses `limit=500` so demo `WP-DEMO-001` is not hidden by other suite-created packages.
 
 ### Fragile architecture

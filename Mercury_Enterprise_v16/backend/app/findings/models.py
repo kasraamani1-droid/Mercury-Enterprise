@@ -29,6 +29,11 @@ class AviopecNumberingRule(Base):
     sequence: Mapped[int] = mapped_column(Integer, default=0)
     sequence_length: Mapped[int] = mapped_column(Integer, default=6)
     include_facility: Mapped[str] = mapped_column(String(10), default="false")
+    include_year: Mapped[str] = mapped_column(String(10), default="true")
+    include_type: Mapped[str] = mapped_column(String(10), default="true")
+    separator: Mapped[str] = mapped_column(String(4), default="-")
+    type_token_mode: Mapped[str] = mapped_column(String(20), default="model")
+    active: Mapped[str] = mapped_column(String(10), default="true")
     facility_token: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -90,6 +95,13 @@ class Finding(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     closed_by: Mapped[str] = mapped_column(String(120), default="")
     closure_statement: Mapped[str] = mapped_column(Text, default="")
+    original_closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    original_closed_by: Mapped[str] = mapped_column(String(120), default="")
+    original_closure_statement: Mapped[str] = mapped_column(Text, default="")
+    reopen_count: Mapped[int] = mapped_column(Integer, default=0)
+    reopen_reason: Mapped[str] = mapped_column(Text, default="")
+    reopened_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reopened_by: Mapped[str] = mapped_column(String(120), default="")
     immutable: Mapped[str] = mapped_column(String(10), default="false")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
@@ -313,6 +325,76 @@ class TechnicalRecord(Base):
 
     __table_args__ = (
         UniqueConstraint("organization_id", "record_number", name="uq_ops_tech_record_org_number"),
+    )
+
+
+class TechnicalRecordRevision(Base):
+    """Immutable technical-record version. Revision 1 is the original closure; later closes append."""
+
+    __tablename__ = "ops_technical_record_revisions"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
+    organization_id: Mapped[str] = mapped_column(String(80), index=True)
+    finding_id: Mapped[str] = mapped_column(String(80), index=True)
+    technical_record_id: Mapped[str] = mapped_column(String(80), index=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    record_number: Mapped[str] = mapped_column(String(80), default="")
+    snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    closed_by: Mapped[str] = mapped_column(String(120), default="")
+    closed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("finding_id", "revision", name="uq_ops_tech_record_finding_rev"),
+        Index("ix_ops_tech_rev_org_finding", "organization_id", "finding_id"),
+    )
+
+
+class RecordAmendment(Base):
+    """Controlled historical correction. Does not mutate the original snapshot JSON."""
+
+    __tablename__ = "ops_record_amendments"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
+    organization_id: Mapped[str] = mapped_column(String(80), index=True)
+    technical_record_id: Mapped[str] = mapped_column(String(80), index=True)
+    finding_id: Mapped[str] = mapped_column(String(80), index=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    field_path: Mapped[str] = mapped_column(String(200), default="notes")
+    original_value: Mapped[str] = mapped_column(Text, default="")
+    amended_value: Mapped[str] = mapped_column(Text, default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    actor_username: Mapped[str] = mapped_column(String(120), default="")
+    actor_user_id: Mapped[str] = mapped_column(String(80), default="")
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+    __table_args__ = (Index("ix_ops_amendments_record", "technical_record_id", "occurred_at"),)
+
+
+class AviopecInspectionPolicy(Base):
+    """Organization inspection policy with room for future scoped rules."""
+
+    __tablename__ = "aviopec_inspection_policies"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
+    organization_id: Mapped[str] = mapped_column(String(80), index=True)
+    policy_code: Mapped[str] = mapped_column(String(80), default="independent_inspection", index=True)
+    scope_type: Mapped[str] = mapped_column(String(40), default="organization")
+    scope_value: Mapped[str] = mapped_column(String(80), default="")
+    enabled: Mapped[str] = mapped_column(String(10), default="true")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "policy_code",
+            "scope_type",
+            "scope_value",
+            name="uq_aviopec_inspection_policy_scope",
+        ),
     )
 
 

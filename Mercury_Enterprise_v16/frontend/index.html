@@ -593,7 +593,7 @@
 </section>
 
 <section id="findingsWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Findings</div><h1>Snags &amp; Findings</h1><p>Controlled lifecycle: open → assign → work → sign → inspect → close. Closed records are immutable.</p></div></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Findings</div><h1>Snags &amp; Findings</h1><p>Controlled lifecycle: open → assign → work → sign → inspect → close. Closed records stay protected. Authorized reopen preserves original closure.</p></div></div>
   <div class="aviopec-split">
     <div>
       <article class="mx-card" style="margin-bottom:14px">
@@ -606,7 +606,7 @@
           <option value="">All statuses</option>
           <option>OPEN</option><option>ASSIGNED</option><option>IN_WORK</option>
           <option>AWAITING_INSPECTION</option><option>REJECTED</option><option>REWORK</option>
-          <option>CLOSED</option><option>CANCELLED</option>
+          <option>CLOSED</option><option>REOPENED</option><option>CANCELLED</option>
         </select>
         <button type="button" class="mx-btn aviopec-action" id="aviopecFindingApply">Filter</button>
       </div>
@@ -630,7 +630,7 @@
 </section>
 
 <section id="technicalRecordsWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Technical Records</h1><p>Structured closure snapshots. Regulatory PDF export is not part of Alpha.</p></div></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Technical Records</h1><p>Original closure snapshots, later revisions, and controlled amendments. History is never overwritten.</p></div></div>
   <div id="aviopecRecordsBody"></div>
 </section>
 
@@ -638,6 +638,12 @@
   <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Aircraft Timeline</h1><p>Projected from immutable operational events for C-GAVP (demo airframe).</p></div>
     <button type="button" class="mx-btn mx-btn-ghost" data-we-open="aircraft:ac-c-gavp" data-we-label="C-GAVP">Open C-GAVP</button></div>
   <div id="aviopecTimelineBody" class="mx-timeline"></div>
+</section>
+
+<section id="aviopecAdminWorkspace" class="workspace-page ux2-page hidden">
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Administration</div><h1>Administration</h1><p>Organization, facilities, personnel, numbering, inspection policy, authorizations, and audit. Frontend visibility is not authorization.</p></div></div>
+  <nav class="aviopec-admin-nav" id="aviopecAdminNav" aria-label="Administration sections"></nav>
+  <div id="aviopecAdminBody"></div>
 </section>
 
 <section id="aviopecAiWorkspace" class="workspace-page ux2-page hidden">

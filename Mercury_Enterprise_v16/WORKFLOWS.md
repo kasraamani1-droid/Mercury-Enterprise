@@ -7,13 +7,13 @@ OPEN → ASSIGNED → IN_WORK → AWAITING_INSPECTION
                               ↓
                           REJECTED → REWORK → AWAITING_INSPECTION
                               ↓
-                           CLOSED
-OPEN / ASSIGNED / IN_WORK / REJECTED / REWORK → CANCELLED
+                           CLOSED → REOPENED → ASSIGNED | IN_WORK → …
+OPEN / ASSIGNED / IN_WORK / REJECTED / REWORK / REOPENED → CANCELLED
 ```
 
 Implemented in `backend/app/aviopec/workflow.py`. Findings service **must not** assign `finding.status` except through `_transition_finding` → `transition_finding_status`.
 
-`AWAITING_INSPECTION → CLOSED` requires `inspection_accepted=True`. Users cannot PATCH a status field. History is `ops_finding_transitions` + canonical events.
+`AWAITING_INSPECTION → CLOSED` requires `inspection_accepted=True`. Users cannot PATCH a status field. History is `ops_finding_transitions` + canonical events. `REOPENED` is an explicit status; original closure fields remain.
 
 ## Technician path
 
@@ -35,13 +35,17 @@ Inspector opens a `SUBMITTED` cycle.
 - **Accept** (`confirm: true`) — inspector eligibility + signature; work item `CLOSED`; if no remaining open work, finding closes and a technical record snapshot is written.
 - **Reject** (`confirm: true`, reason required) — cycle stays `REJECTED` forever. Technician restarts (`REJECTED` → `REWORK`), records a corrective action, signs again (revision N+1), which creates **cycle 2**. Cycle 1 is not overwritten.
 
-Default **independent inspection**: the username on the technician signature cannot accept or reject that cycle. Organizations may set `independent_inspection_required` to false (no UI yet).
+Default **independent inspection**: the username on the technician signature cannot accept or reject that cycle. Organizations administer this at `/api/v1/aviopec/admin/inspection-policy` (reason required). Completed cycles are not rewritten.
 
 ## Closure and corrections
 
-A finding becomes read-only (`immutable`). Signed actions, completed cycles, technical records, and `ops_events` have no update/delete API.
+A CLOSED finding is read-only on normal edit endpoints. Signed actions, completed cycles, technical records, and `ops_events` have no update/delete API.
 
-Alpha does **not** implement reopen. A correction is: reject → rework → new action → new signature → new cycle. After close, a future amendment/reopen/supersede API is required.
+**Reopen** (`finding.reopen`, reason required) is additional operational work: `CLOSED → REOPENED`. Original closure is preserved. A new work item is opened. Event: `FINDING_REOPENED`.
+
+**Amendment** (`technical_record.amend`, reason required) is a historical correction/annotation. Original snapshot JSON is not mutated. Event: `RECORD_AMENDED`.
+
+If a reopened finding is closed again, `ops_technical_record_revisions` stores revision 2+. Revision 1 remains. See `docs/AVIOPEC_RECORD_CONTROL.md`.
 
 ## Events and timeline
 
@@ -53,4 +57,4 @@ Canonical store: `ops_events` (`docs/AVIOPEC_EVENTS.md`). Aircraft timeline: `GE
 
 ## Alpha acceptance
 
-See `backend/tests/test_aviopec_alpha.py` and `backend/tests/test_aviopec_hardening.py`.
+See `backend/tests/test_aviopec_alpha.py`, `backend/tests/test_aviopec_hardening.py`, and `backend/tests/test_aviopec_admin.py`.

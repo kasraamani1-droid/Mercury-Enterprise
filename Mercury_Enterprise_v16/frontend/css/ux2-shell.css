@@ -456,6 +456,57 @@
   padding: 10px;
   border-radius: 8px;
 }
+.aviopec-danger {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+  color: #fecaca !important;
+}
+.aviopec-admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.aviopec-admin-tab {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--mx-border, #263b57);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mx-muted, #90a9c7);
+  font-weight: 700;
+  cursor: pointer;
+}
+.aviopec-admin-tab.active,
+.aviopec-admin-tab:hover {
+  border-color: var(--mx-accent, #287ef0);
+  color: #fff;
+  background: rgba(40, 126, 240, 0.18);
+}
+.aviopec-admin-banner {
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.aviopec-admin-banner-info {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.aviopec-admin-banner-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+.aviopec-numbering-preview {
+  font-size: 16px;
+  margin: 12px 0;
+}
+.aviopec-amendment {
+  grid-template-columns: 1fr;
+  background: rgba(245, 158, 11, 0.08);
+  padding: 10px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
 @media (max-width: 960px) {
   .aviopec-split,
   .aviopec-form-grid,

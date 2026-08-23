@@ -23,18 +23,20 @@ These remain the login principals. Aviation jobs are **overlays**, not a second 
 
 Effective grants = session-role ops permissions **intersected** with the profile catalog. Permissions remain authoritative; organizations can customize later without renaming session roles.
 
-Administrator session short-circuits to the full ops catalog.
+Administrator session short-circuits to the full ops catalog **unless** that user has an inactive/suspended AVIOPEC profile.
+
+Inactive or suspended personnel receive no ops grants. Frontend Administration visibility is not authorization. See `docs/AVIOPEC_ADMINISTRATION.md`.
 
 ## Granular permissions
 
 ```
 organization.manage  facility.manage  user.manage
 aircraft.create  aircraft.view  aircraft.edit
-finding.create  finding.view  finding.read  finding.edit  finding.assign  finding.close
+finding.create  finding.view  finding.read  finding.edit  finding.assign  finding.close  finding.reopen
 work.create  work.edit  work.perform  work.complete  work.sign
 reference.add  attachment.add
 inspection.view  inspection.read  inspection.accept  inspection.reject
-technical_record.view  technical_record.export
+technical_record.view  technical_record.export  technical_record.amend
 timeline.view  audit.view
 ```
 
@@ -55,7 +57,7 @@ Technician cannot assign or inspect. Inspector cannot start or sign work.
 - organization membership
 - facility access (membership site or org-wide)
 - active `personnel_employees` row
-- current authorization: `stamp` or `aca` for sign-off; `independent_inspection` or `aca` for inspect
+- current authorization: `stamp`, `maintenance_signoff`, or `aca` for sign-off; `independent_inspection`, `inspector`, or `aca` for inspect
 - effective / expiry dates when present
 
 Independent inspection is **on by default** (`organizations.independent_inspection_required`). The technician who signed cannot inspect that cycle.

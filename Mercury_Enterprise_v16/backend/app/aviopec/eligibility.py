@@ -77,12 +77,20 @@ class EligibilityContext:
     role: str = ""
 
 
+def _naive(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.replace(tzinfo=None)
+    return value
+
+
 def authorization_is_current(auth: PersonnelAuthorization, *, now: datetime | None = None) -> bool:
-    moment = now or _utcnow()
+    moment = _naive(now) or _utcnow()
     if (auth.status or "").strip().lower() != "active":
         return False
-    issued = auth.issued_at
-    expires = auth.expires_at
+    issued = _naive(auth.issued_at)
+    expires = _naive(auth.expires_at)
     if issued is not None and issued > moment:
         return False
     if expires is not None and expires < moment:
@@ -101,8 +109,8 @@ def independent_inspection_required(organization: Any) -> bool:
 
 
 class PersonnelEligibility:
-    SIGN_AUTH_TYPES = frozenset({"stamp", "aca"})
-    INSPECT_AUTH_TYPES = frozenset({"independent_inspection", "aca"})
+    SIGN_AUTH_TYPES = frozenset({"stamp", "aca", "maintenance_signoff"})
+    INSPECT_AUTH_TYPES = frozenset({"independent_inspection", "aca", "inspector"})
 
     def __init__(self, db: Session) -> None:
         self.db = db

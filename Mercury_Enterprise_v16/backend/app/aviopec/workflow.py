@@ -16,14 +16,16 @@ REJECTED = "REJECTED"
 REWORK = "REWORK"
 CLOSED = "CLOSED"
 CANCELLED = "CANCELLED"
+REOPENED = "REOPENED"
 
 FINDING_STATUSES: frozenset[str] = frozenset(
-    {OPEN, ASSIGNED, IN_WORK, AWAITING_INSPECTION, REJECTED, REWORK, CLOSED, CANCELLED}
+    {OPEN, ASSIGNED, IN_WORK, AWAITING_INSPECTION, REJECTED, REWORK, CLOSED, CANCELLED, REOPENED}
 )
 
 TERMINAL_STATUSES: frozenset[str] = frozenset({CLOSED, CANCELLED})
 
 # Explicit edges only. CLOSED from AWAITING_INSPECTION requires inspection_accepted.
+# REOPENED preserves original closure history; it is not an erase of CLOSED.
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     OPEN: frozenset({ASSIGNED, CANCELLED}),
     ASSIGNED: frozenset({IN_WORK, OPEN, CANCELLED}),
@@ -31,7 +33,8 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     AWAITING_INSPECTION: frozenset({REJECTED, CLOSED}),
     REJECTED: frozenset({REWORK, CANCELLED}),
     REWORK: frozenset({AWAITING_INSPECTION, CANCELLED}),
-    CLOSED: frozenset(),
+    CLOSED: frozenset({REOPENED}),
+    REOPENED: frozenset({ASSIGNED, IN_WORK, CANCELLED}),
     CANCELLED: frozenset(),
 }
 
@@ -39,6 +42,8 @@ EVENT_FINDING_STATUS_CHANGED = "FINDING_STATUS_CHANGED"
 EVENT_FINDING_ASSIGNED = "FINDING_ASSIGNED"
 EVENT_FINDING_CLOSED = "FINDING_CLOSED"
 EVENT_FINDING_CANCELLED = "FINDING_CANCELLED"
+EVENT_FINDING_REOPENED = "FINDING_REOPENED"
+EVENT_FINDING_RECLOSED = "FINDING_RECLOSED"
 EVENT_REWORK_STARTED = "REWORK_STARTED"
 EVENT_REWORK_COMPLETED = "REWORK_COMPLETED"
 
@@ -62,6 +67,7 @@ def normalize_finding_status(value: str | None) -> str:
         "IN_PROGRESS": IN_WORK,
         "AWAITINGINSPECTION": AWAITING_INSPECTION,
         "CANCELED": CANCELLED,
+        "REOPEN": REOPENED,
     }
     return aliases.get(raw, raw)
 
@@ -91,7 +97,7 @@ def transition_finding_status(
                 "AWAITING_INSPECTION → CLOSED requires inspection acceptance"
             )
     event_type = EVENT_FINDING_STATUS_CHANGED
-    if to_status == ASSIGNED and from_status == OPEN:
+    if to_status == ASSIGNED and from_status in {OPEN, REOPENED}:
         event_type = EVENT_FINDING_ASSIGNED
     elif to_status == REWORK:
         event_type = EVENT_REWORK_STARTED
@@ -101,6 +107,8 @@ def transition_finding_status(
         event_type = EVENT_FINDING_CLOSED
     elif to_status == CANCELLED:
         event_type = EVENT_FINDING_CANCELLED
+    elif to_status == REOPENED:
+        event_type = EVENT_FINDING_REOPENED
     return FindingTransition(
         from_status=from_status,
         to_status=to_status,

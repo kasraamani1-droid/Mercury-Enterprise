@@ -31,10 +31,12 @@ class AviopecAuthz:
 
     def granted(self, session: dict[str, Any]) -> set[str]:
         role = str(session.get("role") or "")
+        profile = self.profile_for(session)
+        if profile is not None and (profile.status or "").strip().lower() != "active":
+            return set()
         if role == "Administrator":
             return set(ALL_OPS_PERMISSIONS) | {"*"}
         granted = set(SESSION_ROLE_OPS_PERMS.get(role, set()))
-        profile = self.profile_for(session)
         if profile is not None:
             overlay = set(ROLE_PERMISSIONS.get((profile.aviopec_role or "").lower(), set()))
             # Profile restricts Operator/Reviewer grants to the aviation role.
@@ -49,9 +51,11 @@ class AviopecAuthz:
 
     def allows(self, session: dict[str, Any], permission: str) -> bool:
         candidates = permission_candidates(permission)
+        profile = self.profile_for(session)
+        if profile is not None and (profile.status or "").strip().lower() != "active":
+            return False
         if str(session.get("role") or "") == "Administrator":
             return True
-        profile = self.profile_for(session)
         if profile is not None:
             role_key = (profile.aviopec_role or "").lower()
             if role_key == "administrator":

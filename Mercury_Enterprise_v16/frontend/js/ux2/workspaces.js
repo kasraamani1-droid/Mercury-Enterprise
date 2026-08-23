@@ -48,6 +48,7 @@ import { refreshTechLibraryWorkspace } from "../library.js";
 import { refreshPersonnelWorkspace } from "../personnel.js";
 import { refreshAssetTwinWorkspace } from "../twin.js";
 import { AVIOPEC_LOADERS } from "../aviopec.js";
+import { refreshAdminWorkspace } from "../aviopec-admin.js";
 
 function setHtml(id, html) {
   const node = document.getElementById(id);
@@ -842,6 +843,7 @@ const LOADERS = {
   personnel: refreshPersonnelWorkspace,
   oem: refreshOemWorkspace,
   ...AVIOPEC_LOADERS,
+  aviopecAdmin: refreshAdminWorkspace,
 };
 
 export function refreshUxWorkspace(id) {

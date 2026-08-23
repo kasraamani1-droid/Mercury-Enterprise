@@ -19,6 +19,7 @@ FINDING_READ = "finding.read"
 FINDING_ASSIGN = "finding.assign"
 FINDING_EDIT = "finding.edit"
 FINDING_CLOSE = "finding.close"
+FINDING_REOPEN = "finding.reopen"
 WORK_CREATE = "work.create"
 WORK_EDIT = "work.edit"
 WORK_PERFORM = "work.perform"
@@ -31,6 +32,7 @@ INSPECTION_READ = "inspection.read"
 INSPECTION_ACCEPT = "inspection.accept"
 INSPECTION_REJECT = "inspection.reject"
 TECHNICAL_RECORD_VIEW = "technical_record.view"
+TECHNICAL_RECORD_AMEND = "technical_record.amend"
 TIMELINE_VIEW = "timeline.view"
 AUDIT_VIEW = "audit.view"
 
@@ -48,6 +50,7 @@ ALL: frozenset[str] = frozenset(
         FINDING_ASSIGN,
         FINDING_EDIT,
         FINDING_CLOSE,
+        FINDING_REOPEN,
         WORK_CREATE,
         WORK_EDIT,
         WORK_PERFORM,
@@ -60,6 +63,7 @@ ALL: frozenset[str] = frozenset(
         INSPECTION_ACCEPT,
         INSPECTION_REJECT,
         TECHNICAL_RECORD_VIEW,
+        TECHNICAL_RECORD_AMEND,
         TIMELINE_VIEW,
         AUDIT_VIEW,
     }

@@ -129,7 +129,8 @@ CLOSED and CANCELLED are terminal.
 | REJECTED | CANCELLED | |
 | REWORK | AWAITING_INSPECTION | |
 | REWORK | CANCELLED | |
-| CLOSED | — | none (amendment later, not Alpha reopen) |
+| CLOSED | REOPENED | `finding.reopen` + reason; original closure preserved |
+| REOPENED | ASSIGNED, IN_WORK, CANCELLED | New work after reopen |
 | CANCELLED | — | none |
 
 Arbitrary `status=` patches are forbidden. The only mutation path is `transition_finding_status(...)`. Every successful transition **must** emit `FINDING_STATUS_CHANGED` (and specialized types such as `FINDING_ASSIGNED` when applicable).
@@ -212,7 +213,7 @@ Conventions: Pydantic validation, pagination, 401/403/404/409/422, session cooki
 
 ## Frontend structure
 
-Unchanged: vanilla JS, UX2 shell, Workspace Engine. Alpha foundation does **not** redesign navigation. Later, permission-aware nav: Dashboard, Aircraft, Findings, My Work, Quality, Technical Records, Timeline, Administration.
+Unchanged: vanilla JS, UX2 shell, Workspace Engine. Alpha foundation does **not** redesign navigation. Permission-aware AVIOPEC nav: Dashboard, Aircraft, Findings, My Work, Quality, Technical Records, Timeline, Administration.
 
 ---
 

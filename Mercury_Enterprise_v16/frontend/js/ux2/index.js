@@ -36,7 +36,9 @@ function renderSidebar() {
       if (!item.perm) return true;
       const granted = window.__aviopecGranted;
       if (!Array.isArray(granted)) return true;
-      return granted.includes("*") || granted.includes(item.perm);
+      if (granted.includes("*")) return true;
+      const needed = Array.isArray(item.perm) ? item.perm : [item.perm];
+      return needed.some((perm) => granted.includes(perm));
     });
     if (!visible.length) return "";
     const items = visible

@@ -420,3 +420,78 @@ def ensure_schema() -> None:
                     "ON ops_findings (organization_id, aircraft_id)"
                 )
             )
+
+        org_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(organizations)")).fetchall()}
+        if org_columns and "default_timezone" not in org_columns:
+            connection.execute(
+                text("ALTER TABLE organizations ADD COLUMN default_timezone VARCHAR(64) NOT NULL DEFAULT 'UTC'")
+            )
+
+        numbering_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(aviopec_numbering_rules)")).fetchall()
+        }
+        if numbering_columns:
+            if "include_year" not in numbering_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE aviopec_numbering_rules ADD COLUMN include_year VARCHAR(10) NOT NULL DEFAULT 'true'"
+                    )
+                )
+            if "include_type" not in numbering_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE aviopec_numbering_rules ADD COLUMN include_type VARCHAR(10) NOT NULL DEFAULT 'true'"
+                    )
+                )
+            if "separator" not in numbering_columns:
+                connection.execute(
+                    text("ALTER TABLE aviopec_numbering_rules ADD COLUMN separator VARCHAR(4) NOT NULL DEFAULT '-'")
+                )
+            if "type_token_mode" not in numbering_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE aviopec_numbering_rules ADD COLUMN type_token_mode VARCHAR(20) NOT NULL DEFAULT 'model'"
+                    )
+                )
+            if "active" not in numbering_columns:
+                connection.execute(
+                    text("ALTER TABLE aviopec_numbering_rules ADD COLUMN active VARCHAR(10) NOT NULL DEFAULT 'true'")
+                )
+
+        finding_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(ops_findings)")).fetchall()}
+        if finding_columns:
+            if "original_closed_at" not in finding_columns:
+                connection.execute(text("ALTER TABLE ops_findings ADD COLUMN original_closed_at DATETIME"))
+            if "original_closed_by" not in finding_columns:
+                connection.execute(
+                    text("ALTER TABLE ops_findings ADD COLUMN original_closed_by VARCHAR(120) NOT NULL DEFAULT ''")
+                )
+            if "original_closure_statement" not in finding_columns:
+                connection.execute(
+                    text("ALTER TABLE ops_findings ADD COLUMN original_closure_statement TEXT NOT NULL DEFAULT ''")
+                )
+            if "reopen_count" not in finding_columns:
+                connection.execute(text("ALTER TABLE ops_findings ADD COLUMN reopen_count INTEGER NOT NULL DEFAULT 0"))
+            if "reopen_reason" not in finding_columns:
+                connection.execute(text("ALTER TABLE ops_findings ADD COLUMN reopen_reason TEXT NOT NULL DEFAULT ''"))
+            if "reopened_at" not in finding_columns:
+                connection.execute(text("ALTER TABLE ops_findings ADD COLUMN reopened_at DATETIME"))
+            if "reopened_by" not in finding_columns:
+                connection.execute(
+                    text("ALTER TABLE ops_findings ADD COLUMN reopened_by VARCHAR(120) NOT NULL DEFAULT ''")
+                )
+
+        auth_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(personnel_authorizations)")).fetchall()
+        }
+        if auth_columns:
+            if "notes" not in auth_columns:
+                connection.execute(text("ALTER TABLE personnel_authorizations ADD COLUMN notes TEXT NOT NULL DEFAULT ''"))
+            if "granted_by_username" not in auth_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE personnel_authorizations ADD COLUMN granted_by_username VARCHAR(120) NOT NULL DEFAULT ''"
+                    )
+                )
+            if "facility_id" not in auth_columns:
+                connection.execute(text("ALTER TABLE personnel_authorizations ADD COLUMN facility_id VARCHAR(80)"))

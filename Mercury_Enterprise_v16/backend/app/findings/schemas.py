@@ -47,6 +47,17 @@ class FindingCancelRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+class FindingReopenRequest(BaseModel):
+    reason: str = Field(min_length=8, max_length=4000)
+
+
+class RecordAmendRequest(BaseModel):
+    reason: str = Field(min_length=8, max_length=4000)
+    amended_value: str = Field(min_length=1, max_length=8000)
+    field_path: str = Field(default="notes", max_length=200)
+    revision: int | None = Field(default=None, ge=1)
+
+
 class WorkItemCreate(BaseModel):
     title: str = Field(min_length=3, max_length=300)
     instructions: str = ""
@@ -143,6 +154,13 @@ class FindingOut(BaseModel):
     closed_at: datetime | None
     closed_by: str
     closure_statement: str
+    original_closed_at: datetime | None = None
+    original_closed_by: str = ""
+    original_closure_statement: str = ""
+    reopen_count: int = 0
+    reopen_reason: str = ""
+    reopened_at: datetime | None = None
+    reopened_by: str = ""
     immutable: bool
     version: int
     created_at: datetime | None
@@ -290,6 +308,32 @@ class OperationalEventOut(BaseModel):
     label: str = ""
 
 
+class RecordAmendmentOut(BaseModel):
+    id: str
+    technical_record_id: str
+    finding_id: str
+    revision: int
+    field_path: str
+    original_value: str
+    amended_value: str
+    reason: str
+    actor_username: str
+    occurred_at: datetime | None
+
+
+class TechnicalRecordRevisionOut(BaseModel):
+    id: str
+    technical_record_id: str
+    finding_id: str
+    revision: int
+    record_number: str
+    snapshot: dict
+    closed_by: str
+    closed_at: datetime | None
+    created_at: datetime | None
+    is_latest: bool = False
+
+
 class TechnicalRecordOut(BaseModel):
     id: str
     organization_id: str
@@ -301,6 +345,10 @@ class TechnicalRecordOut(BaseModel):
     closed_by: str
     closed_at: datetime | None
     created_at: datetime | None
+    revision: int = 1
+    latest_revision: int = 1
+    amendments: list[RecordAmendmentOut] = Field(default_factory=list)
+    revisions: list[TechnicalRecordRevisionOut] = Field(default_factory=list)
 
 
 class ProfileOut(BaseModel):

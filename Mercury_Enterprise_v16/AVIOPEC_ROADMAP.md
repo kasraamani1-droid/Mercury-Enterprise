@@ -8,13 +8,13 @@ Organization → facility → users → aircraft → finding → assignment → 
 
 AI is an advisory interface only (no LLM certification, no invented references).
 
-## Next (highest value after this hardening)
+## Next (highest value after administration / record control)
 
-1. Administration UI for numbering rules and independent-inspection policy
-2. Controlled **amendment / reopen** after CLOSED (traceable supersede)
-3. Production object storage for attachment bytes
-4. Technical-record PDF export
-5. Org-customizable permission maps in UI
+1. Production object storage for attachment bytes
+2. Technical-record PDF export
+3. Org-customizable permission maps in UI (currently read-only catalog)
+4. Scoped inspection policies beyond organization
+5. Finding/ATA product search and richer timeline grouping
 
 ## Later product modules (do not start in Alpha)
 

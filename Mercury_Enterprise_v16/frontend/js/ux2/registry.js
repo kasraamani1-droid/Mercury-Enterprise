@@ -23,6 +23,7 @@ export const NAV_SECTIONS = [
       { id: "technicalRecords", label: "Technical Records", icon: "▤", shortcut: "G 5", keywords: "technical record closure", perm: "technical_record.view" },
       { id: "aviopecTimeline", label: "Timeline", icon: "↺", shortcut: "G 6", keywords: "aircraft timeline events", perm: "timeline.view" },
       { id: "aviopecAi", label: "AI Assistant", icon: "✦", shortcut: "G 7", keywords: "advisory ata assistant", perm: "finding.read" },
+      { id: "aviopecAdmin", label: "Administration", icon: "⚙", shortcut: "G 8", keywords: "organization facilities numbering inspection policy authorizations audit", perm: ["organization.manage", "facility.manage", "user.manage", "audit.view"] },
     ],
   },
   {

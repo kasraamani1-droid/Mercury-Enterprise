@@ -178,7 +178,7 @@ Every operational AVIOPEC row except:
 | Organization, facility, user, aircraft | Soft: `status` (and platform facilities `deleted_at`) |
 | Membership | `status=inactive` |
 | Domain events, audit, signatures, inspections, technical records, status history | **No delete**. No update of signed payload. |
-| Findings after CLOSED | Read-only; later amendment table, not in-place edit |
+| Findings after CLOSED | Read-only on normal edits; controlled reopen (`REOPENED`) and amendment rows |
 
 ---
 
@@ -187,4 +187,5 @@ Every operational AVIOPEC row except:
 - Alembic `20260821_0024` — org/site/aircraft Alpha columns + findings/`ops_*` tables + numbering + profiles
 - Alembic `20260821_0025` — `org_users` profile fields + `aviopec_events` + related indexes (`down_revision` `20260821_0024`)
 - Alembic `20260821_0026` — `independent_inspection_required`, numbering `sequence_length` / facility token, signature `authorization_snapshot`
+- Alembic `20260822_0027` — numbering tokens, finding reopen columns, inspection policies, technical-record revisions, record amendments, authorization notes/facility
 - SQLite: `ensure_schema()` ALTERs for new columns + `create_all` for new tables

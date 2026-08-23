@@ -72,7 +72,7 @@ class PersonnelAuthorization(Base):
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
     employee_id: Mapped[str] = mapped_column(ForeignKey("personnel_employees.id"), index=True)
-    # aca | independent_inspection | stamp
+    # aca | independent_inspection | stamp | maintenance_signoff | inspector | supervisor | aircraft_release
     auth_type: Mapped[str] = mapped_column(String(40), index=True)
     scope: Mapped[str] = mapped_column(String(200), default="")
     aircraft_model_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
@@ -80,6 +80,9 @@ class PersonnelAuthorization(Base):
     issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    granted_by_username: Mapped[str] = mapped_column(String(120), default="")
+    facility_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     employee: Mapped[PersonnelEmployee] = relationship(back_populates="authorizations")

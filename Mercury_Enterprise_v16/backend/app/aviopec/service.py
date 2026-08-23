@@ -112,6 +112,9 @@ class AviopecService:
             organization_type=(getattr(row, "organization_type", None) or "other"),
             country=getattr(row, "country", None) or "",
             status=row.status,
+            default_timezone=getattr(row, "default_timezone", None) or "UTC",
+            independent_inspection_required=str(getattr(row, "independent_inspection_required", "true")).lower()
+            in {"1", "true", "yes", "on"},
         )
 
     def facility_out(self, row) -> FacilityOut:

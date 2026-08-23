@@ -64,6 +64,8 @@ def seed_aviopec(db: Session) -> None:
         current = str(getattr(org, "independent_inspection_required", "") or "").strip()
         if current == "":
             org.independent_inspection_required = "true"
+    if (getattr(org, "organization_type", None) or "") == "Business Aviation Operator":
+        org.organization_type = "business_aviation"
 
     site = org_repo.get_site(DEMO_SITE_ID)
     if site is None:
@@ -326,9 +328,11 @@ def _ensure_profiles(db: Session, users: dict[str, OrgUser], now: datetime) -> N
 
 def _ensure_personnel(personnel: PersonnelRepository, now: datetime) -> None:
     rows = (
+        ("pers-avp-admin", "E-AVP-0001", "Alex Admin", "aviopec-admin", "Director of Maintenance"),
+        ("pers-avp-sup", "E-AVP-0002", "Sam Supervisor", "aviopec-supervisor", "Maintenance Supervisor"),
         ("pers-avp-tech", "E-AVP-0003", "Taylor Technician", "aviopec-tech", "Aircraft Maintenance Engineer"),
         ("pers-avp-insp", "E-AVP-0004", "Ivan Inspector", "aviopec-inspector", "Quality Inspector"),
-        ("pers-avp-sup", "E-AVP-0002", "Sam Supervisor", "aviopec-supervisor", "Maintenance Supervisor"),
+        ("pers-avp-viewer", "E-AVP-0005", "Riley ReadOnly", "aviopec-viewer", "Customer Representative"),
     )
     for emp_id, number, name, username, title in rows:
         if personnel.get_employee(emp_id) or personnel.get_by_org_number(DEMO_ORG_ID, number):
@@ -387,9 +391,11 @@ def _link_profiles_to_personnel(db: Session) -> None:
     from .models import AviopecProfile
 
     mapping = {
+        "aviopec-admin": "pers-avp-admin",
+        "aviopec-supervisor": "pers-avp-sup",
         "aviopec-tech": "pers-avp-tech",
         "aviopec-inspector": "pers-avp-insp",
-        "aviopec-supervisor": "pers-avp-sup",
+        "aviopec-viewer": "pers-avp-viewer",
     }
     for username, emp_id in mapping.items():
         profile = db.scalar(

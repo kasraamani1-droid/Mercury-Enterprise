@@ -20,6 +20,9 @@ os.environ.setdefault("MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE", "0")
 os.environ.setdefault("MERCURY_RATE_LIMIT_API_PER_MINUTE", "0")
 os.environ.setdefault("MERCURY_METRICS_ENABLED", "true")
 os.environ.setdefault("MERCURY_AUDIT_API_ACCESS", "false")
+# SQLite cannot hold the request transaction and a second Event Fabric session.
+# Production dual-write stays on unless this env is set.
+os.environ.setdefault("MERCURY_EVENT_FABRIC_DUAL_WRITE", "0")
 # Fast Argon2id parameters for the test suite (production defaults remain OWASP).
 os.environ.setdefault("MERCURY_ARGON2_TIME_COST", "1")
 os.environ.setdefault("MERCURY_ARGON2_MEMORY_KIB", "8192")

@@ -14,7 +14,7 @@ Mercury **`audit_events`** is a parallel compliance log (`record_audit`). It is 
 | Overlay `aviopec_events` dual-write into `ops_events` | **IMPLEMENTED** |
 | Aircraft timeline projection | **IMPLEMENTED** |
 | Event-type aliases for filters | **IMPLEMENTED** |
-| Admin UI for event search | **PLANNED** |
+| Admin UI for event search | **IMPLEMENTED** (`/api/v1/aviopec/admin/audit`) |
 | Correlation-id column | **PARTIAL** (carried in `metadata_json`) |
 
 ## Required fields
@@ -62,7 +62,16 @@ Mercury **`audit_events`** is a parallel compliance log (`record_audit`). It is 
 | REWORK_COMPLETED | REWORK → AWAITING_INSPECTION |
 | FINDING_CLOSED | AWAITING_INSPECTION → CLOSED after acceptance |
 | FINDING_CANCELLED | Legal cancel edges |
-| TECHNICAL_RECORD_CREATED | Snapshot row at close |
+| FINDING_REOPENED | CLOSED → REOPENED (original closure preserved) |
+| FINDING_RECLOSED | Second (or later) close after reopen |
+| TECHNICAL_RECORD_CREATED | Snapshot row at first close |
+| TECHNICAL_RECORD_REVISION_CREATED | Additional TR revision after reopen |
+| RECORD_AMENDED | Controlled historical correction (snapshot not mutated) |
+| ORGANIZATION_UPDATED | Admin organization settings |
+| FACILITY_UPDATED | Admin facility update |
+| NUMBERING_RULE_CHANGED | Admin numbering (audit; not aircraft timeline) |
+| INSPECTION_POLICY_CHANGED | Admin inspection policy (audit; not aircraft timeline) |
+| AUTHORIZATION_GRANTED / AUTHORIZATION_UPDATED | Personnel authorization admin |
 | AIRCRAFT_STATUS_CHANGED | Fleet status derived from findings (AOG / maintenance / released) |
 | USER_CREATED / USER_MEMBERSHIP_GRANTED | Overlay user APIs (`aviopec_events` + dual-write) |
 
@@ -70,7 +79,7 @@ Do not introduce a second name for the same action except the documented WORK_CO
 
 ## Timeline
 
-`GET /api/v1/aircraft/{id}/timeline` reads `ops_events` for the session organization and that aircraft.
+`GET /api/v1/aircraft/{id}/timeline` reads `ops_events` for the session organization and that aircraft (`aircraft_id` set). The default window is the **latest** `limit` events (default 200), returned oldest→newest. Administration events without an aircraft (numbering, inspection policy, generic permission changes) do **not** appear here; use `GET /api/v1/aviopec/admin/audit`.
 
 Query: `category`, `event_type`, `since`, `until`, `limit`, `offset`.
 

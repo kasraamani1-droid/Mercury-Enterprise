@@ -7,11 +7,17 @@ enterprise event store. Failures are logged and never break the domain mutation.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from .catalog import BUS_TO_CATALOG
 
 logger = logging.getLogger("mercury.event_fabric.dual_write")
+
+
+def _dual_write_enabled() -> bool:
+    raw = (os.getenv("MERCURY_EVENT_FABRIC_DUAL_WRITE") or "1").strip().lower()
+    return raw not in {"0", "false", "no", "off"}
 
 
 def maybe_dual_write_to_fabric(
@@ -22,6 +28,8 @@ def maybe_dual_write_to_fabric(
     source: str = "mercury",
 ) -> None:
     """Ingest a mapped bus event into Event Fabric when org + catalog mapping exist."""
+    if not _dual_write_enabled():
+        return
     if not organization_id or bus_event_type not in BUS_TO_CATALOG:
         return
     try:
@@ -36,6 +44,9 @@ def maybe_dual_write_to_fabric(
                 payload=payload,
                 source=source,
             )
+        except Exception:
+            db.rollback()
+            raise
         finally:
             db.close()
     except Exception:

@@ -24,14 +24,18 @@ from .constants import (
     EVENT_FINDING_ASSIGNED,
     EVENT_FINDING_CREATED,
     EVENT_FINDING_REASSIGNED,
+    EVENT_FINDING_RECLOSED,
+    EVENT_FINDING_REOPENED,
     EVENT_FINDING_UPDATED,
     EVENT_INSPECTION_ACCEPTED,
     EVENT_INSPECTION_REJECTED,
     EVENT_INSPECTION_SUBMITTED,
     EVENT_LABELS,
     EVENT_MAINTENANCE_ACTION_ADDED,
+    EVENT_RECORD_AMENDED,
     EVENT_REFERENCE_ADDED,
     EVENT_TECHNICAL_RECORD_CREATED,
+    EVENT_TECHNICAL_RECORD_REVISION_CREATED,
     EVENT_TECHNICIAN_SIGNED,
     EVENT_WORK_BLOCKED,
     EVENT_WORK_COMPLETED,
@@ -47,11 +51,13 @@ from .constants import (
     PERM_FINDING_EDIT,
     PERM_FINDING_PRIORITY,
     PERM_FINDING_READ,
+    PERM_FINDING_REOPEN,
     PERM_FINDING_VIEW,
     PERM_INSPECTION_ACCEPT,
     PERM_INSPECTION_READ,
     PERM_INSPECTION_REJECT,
     PERM_INSPECTION_VIEW,
+    PERM_RECORD_AMEND,
     PERM_RECORD_VIEW,
     PERM_REFERENCE_ADD,
     PERM_TIMELINE_VIEW,
@@ -73,7 +79,9 @@ from .models import (
     MaintenanceAction,
     OpsAttachment,
     OpsSignature,
+    RecordAmendment,
     TechnicalRecord,
+    TechnicalRecordRevision,
     TechnicalReference,
     WorkItem,
 )
@@ -91,6 +99,7 @@ from .schemas import (
     FindingCreate,
     FindingDetailOut,
     FindingOut,
+    FindingReopenRequest,
     FindingTransitionOut,
     FindingUpdate,
     InspectionCycleOut,
@@ -99,8 +108,11 @@ from .schemas import (
     MaintenanceActionOut,
     OperationalEventOut,
     ProfileOut,
+    RecordAmendRequest,
+    RecordAmendmentOut,
     SignatureOut,
     TechnicalRecordOut,
+    TechnicalRecordRevisionOut,
     TechnicalReferenceCreate,
     TechnicalReferenceOut,
     WorkItemBlockRequest,
@@ -163,7 +175,9 @@ class FindingsService:
         return str(session.get("role") or "")
 
     def _assert_mutable(self, finding: Finding) -> None:
-        if _truthy(finding.immutable) or finding.status in {"CLOSED", "CANCELLED"}:
+        if finding.status == "CANCELLED" or (_truthy(finding.immutable) and finding.status == "CLOSED"):
+            raise HTTPException(status_code=409, detail="Finding is closed and read-only")
+        if finding.status == "CLOSED":
             raise HTTPException(status_code=409, detail="Finding is closed and read-only")
 
     def _registration(self, aircraft_id: str) -> str | None:
@@ -205,6 +219,13 @@ class FindingsService:
             closed_at=row.closed_at,
             closed_by=row.closed_by or "",
             closure_statement=row.closure_statement or "",
+            original_closed_at=getattr(row, "original_closed_at", None),
+            original_closed_by=getattr(row, "original_closed_by", None) or "",
+            original_closure_statement=getattr(row, "original_closure_statement", None) or "",
+            reopen_count=int(getattr(row, "reopen_count", 0) or 0),
+            reopen_reason=getattr(row, "reopen_reason", None) or "",
+            reopened_at=getattr(row, "reopened_at", None),
+            reopened_by=getattr(row, "reopened_by", None) or "",
             immutable=_truthy(row.immutable),
             version=int(row.version or 1),
             created_at=row.created_at,
@@ -357,6 +378,59 @@ class FindingsService:
             snapshot = json.loads(row.snapshot_json or "{}")
         except json.JSONDecodeError:
             snapshot = {"raw": row.snapshot_json}
+        revisions = self.repo.list_technical_record_revisions(row.finding_id)
+        latest = max((r.revision for r in revisions), default=1)
+        amendments = [
+            RecordAmendmentOut(
+                id=a.id,
+                technical_record_id=a.technical_record_id,
+                finding_id=a.finding_id,
+                revision=int(a.revision or 1),
+                field_path=a.field_path,
+                original_value=a.original_value,
+                amended_value=a.amended_value,
+                reason=a.reason,
+                actor_username=a.actor_username,
+                occurred_at=a.occurred_at,
+            )
+            for a in self.repo.list_amendments(row.id)
+        ]
+        revision_outs: list[TechnicalRecordRevisionOut] = []
+        for rev in revisions:
+            try:
+                rev_snap = json.loads(rev.snapshot_json or "{}")
+            except json.JSONDecodeError:
+                rev_snap = {"raw": rev.snapshot_json}
+            revision_outs.append(
+                TechnicalRecordRevisionOut(
+                    id=rev.id,
+                    technical_record_id=rev.technical_record_id,
+                    finding_id=rev.finding_id,
+                    revision=int(rev.revision or 1),
+                    record_number=rev.record_number or row.record_number,
+                    snapshot=rev_snap if isinstance(rev_snap, dict) else {"value": rev_snap},
+                    closed_by=rev.closed_by,
+                    closed_at=rev.closed_at,
+                    created_at=rev.created_at,
+                    is_latest=int(rev.revision or 1) == latest,
+                )
+            )
+        if not revision_outs:
+            revision_outs.append(
+                TechnicalRecordRevisionOut(
+                    id=row.id,
+                    technical_record_id=row.id,
+                    finding_id=row.finding_id,
+                    revision=1,
+                    record_number=row.record_number,
+                    snapshot=snapshot if isinstance(snapshot, dict) else {"value": snapshot},
+                    closed_by=row.closed_by,
+                    closed_at=row.closed_at,
+                    created_at=row.created_at,
+                    is_latest=True,
+                )
+            )
+            latest = 1
         return TechnicalRecordOut(
             id=row.id,
             organization_id=row.organization_id,
@@ -368,6 +442,10 @@ class FindingsService:
             closed_by=row.closed_by,
             closed_at=row.closed_at,
             created_at=row.created_at,
+            revision=latest,
+            latest_revision=latest,
+            amendments=amendments,
+            revisions=revision_outs,
         )
 
     def _get_scoped_finding(self, finding_id: str, session: dict[str, Any], *, for_update: bool = False) -> Finding:
@@ -729,11 +807,11 @@ class FindingsService:
         self.authz.require(session, PERM_FINDING_ASSIGN)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
         self._assert_mutable(finding)
-        if finding.status not in {"OPEN", "ASSIGNED"}:
+        if finding.status not in {"OPEN", "ASSIGNED", "REOPENED"}:
             raise HTTPException(status_code=409, detail="Finding cannot be assigned in its current status")
         user = payload.assigned_user.strip()
         previous_assignee = finding.assigned_user
-        was_open = finding.status == "OPEN"
+        was_open = finding.status in {"OPEN", "REOPENED"}
         finding.assigned_user = user
         finding.assigned_team = payload.assigned_team or finding.assigned_team
         if was_open:
@@ -825,9 +903,10 @@ class FindingsService:
             else:
                 assert_work_transition("ASSIGNED", "IN_PROGRESS")
             item.status = "IN_PROGRESS"
-            if finding.status in {"OPEN", "ASSIGNED"}:
-                if finding.status == "OPEN":
-                    self._transition_finding(finding, "ASSIGNED", session, reason="work started")
+            if finding.status == "OPEN":
+                self._transition_finding(finding, "ASSIGNED", session, reason="work started")
+                self._transition_finding(finding, "IN_WORK", session, reason="work started")
+            elif finding.status in {"ASSIGNED", "REOPENED"}:
                 self._transition_finding(finding, "IN_WORK", session, reason="work started")
         elif item.status != "IN_PROGRESS":
             raise HTTPException(status_code=409, detail="Work item is not eligible to start")
@@ -1310,37 +1389,93 @@ class FindingsService:
             if not accepted:
                 raise HTTPException(status_code=409, detail="An accepted inspection is required to close")
         now = _utcnow()
+        existing = self.repo.get_technical_record_for_finding(finding.id)
+        is_reclose = existing is not None or int(getattr(finding, "reopen_count", 0) or 0) > 0
         self._transition_finding(
             finding, "CLOSED", session, reason=statement, inspection_accepted=True
         )
+        if not getattr(finding, "original_closed_at", None):
+            finding.original_closed_at = now
+            finding.original_closed_by = str(session.get("operator") or "")
+            finding.original_closure_statement = statement
         finding.closed_at = now
         finding.closed_by = str(session.get("operator") or "")
         finding.closure_statement = statement
         finding.immutable = "true"
         finding.updated_at = now
         snapshot = self._build_record_snapshot(finding, session, statement)
-        record = TechnicalRecord(
-            organization_id=finding.organization_id,
-            facility_id=finding.facility_id,
-            aircraft_id=finding.aircraft_id,
-            finding_id=finding.id,
-            record_number=self.numbers.next_record_number(finding.organization_id, finding.finding_number),
-            snapshot_json=json.dumps(snapshot, default=str),
-            closed_by=finding.closed_by,
-            closed_at=now,
-            created_at=now,
-        )
-        self.repo.add(record)
-        self.repo.flush()
-        self.events.emit(
-            session=session,
-            event_type=EVENT_TECHNICAL_RECORD_CREATED,
-            entity_type="technical_record",
-            entity_id=record.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Technical record {record.record_number} created",
-        )
+        if is_reclose and existing is not None:
+            latest = self.repo.latest_technical_record_revision(finding.id)
+            next_rev = int(latest.revision if latest is not None else 1) + 1
+            revision = TechnicalRecordRevision(
+                organization_id=finding.organization_id,
+                finding_id=finding.id,
+                technical_record_id=existing.id,
+                revision=next_rev,
+                record_number=f"{existing.record_number}-R{next_rev}",
+                snapshot_json=json.dumps(snapshot, default=str),
+                closed_by=finding.closed_by,
+                closed_at=now,
+                created_at=now,
+            )
+            self.repo.add(revision)
+            self.repo.flush()
+            self.events.emit(
+                session=session,
+                event_type=EVENT_FINDING_RECLOSED,
+                entity_type="finding",
+                entity_id=finding.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Finding {finding.finding_number} closed after reopen (revision {next_rev})",
+            )
+            self.events.emit(
+                session=session,
+                event_type=EVENT_TECHNICAL_RECORD_REVISION_CREATED,
+                entity_type="technical_record",
+                entity_id=revision.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Technical record revision {next_rev} created for {finding.finding_number}",
+                metadata={"revision": next_rev, "supersedes": latest.id if latest else existing.id},
+            )
+            record = existing
+        else:
+            record = TechnicalRecord(
+                organization_id=finding.organization_id,
+                facility_id=finding.facility_id,
+                aircraft_id=finding.aircraft_id,
+                finding_id=finding.id,
+                record_number=self.numbers.next_record_number(finding.organization_id, finding.finding_number),
+                snapshot_json=json.dumps(snapshot, default=str),
+                closed_by=finding.closed_by,
+                closed_at=now,
+                created_at=now,
+            )
+            self.repo.add(record)
+            self.repo.flush()
+            revision = TechnicalRecordRevision(
+                organization_id=finding.organization_id,
+                finding_id=finding.id,
+                technical_record_id=record.id,
+                revision=1,
+                record_number=record.record_number,
+                snapshot_json=record.snapshot_json,
+                closed_by=record.closed_by,
+                closed_at=now,
+                created_at=now,
+            )
+            self.repo.add(revision)
+            self.repo.flush()
+            self.events.emit(
+                session=session,
+                event_type=EVENT_TECHNICAL_RECORD_CREATED,
+                entity_type="technical_record",
+                entity_id=record.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Technical record {record.record_number} created",
+            )
         open_others = [
             f
             for f in self.repo.list_findings(
@@ -1391,6 +1526,16 @@ class FindingsService:
                 "closure_statement": statement,
                 "final_status": "CLOSED",
                 "inspection_status": "ACCEPTED" if any(i.status == "ACCEPTED" for i in inspections) else "UNKNOWN",
+                "original_closed_by": getattr(finding, "original_closed_by", None) or finding.closed_by,
+                "original_closed_at": (
+                    finding.original_closed_at.isoformat()
+                    if getattr(finding, "original_closed_at", None)
+                    else (finding.closed_at.isoformat() if finding.closed_at else None)
+                ),
+                "original_closure_statement": getattr(finding, "original_closure_statement", None)
+                or statement,
+                "reopen_count": int(getattr(finding, "reopen_count", 0) or 0),
+                "reopen_reason": getattr(finding, "reopen_reason", None) or "",
             },
         }
 
@@ -1412,7 +1557,7 @@ class FindingsService:
         self.authz.require(session, PERM_FINDING_CLOSE)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
         self._assert_mutable(finding)
-        if finding.status not in {"OPEN", "ASSIGNED", "IN_WORK", "REJECTED", "REWORK"}:
+        if finding.status not in {"OPEN", "ASSIGNED", "IN_WORK", "REJECTED", "REWORK", "REOPENED"}:
             raise HTTPException(status_code=409, detail="Finding cannot be cancelled in its current status")
         self._transition_finding(finding, "CANCELLED", session, reason=payload.reason)
         finding.immutable = "true"
@@ -1422,6 +1567,118 @@ class FindingsService:
         self.repo.commit()
         self.repo.refresh(finding)
         return self.finding_out(finding)
+
+    def reopen_finding(self, finding_id: str, payload: FindingReopenRequest, session: dict[str, Any]) -> FindingOut:
+        self.authz.require(session, PERM_FINDING_REOPEN)
+        finding = self._get_scoped_finding(finding_id, session, for_update=True)
+        if finding.status != "CLOSED":
+            raise HTTPException(status_code=409, detail="Only CLOSED findings can be reopened")
+        reason = payload.reason.strip()
+        if not reason:
+            raise HTTPException(status_code=400, detail="Reopen reason is required")
+        ctx = self.eligibility.load(session, finding.organization_id)
+        self.eligibility.require_active_personnel(ctx)
+        self.eligibility.require_facility_access(ctx, finding.facility_id)
+        if not getattr(finding, "original_closed_at", None):
+            finding.original_closed_at = finding.closed_at
+            finding.original_closed_by = finding.closed_by
+            finding.original_closure_statement = finding.closure_statement
+        self._transition_finding(finding, "REOPENED", session, reason=reason)
+        finding.immutable = "false"
+        finding.reopen_count = int(getattr(finding, "reopen_count", 0) or 0) + 1
+        finding.reopen_reason = reason
+        finding.reopened_at = _utcnow()
+        finding.reopened_by = str(session.get("operator") or "")
+        finding.updated_at = _utcnow()
+        seq = self.repo.next_work_sequence(finding.id)
+        work = WorkItem(
+            organization_id=finding.organization_id,
+            finding_id=finding.id,
+            sequence_number=seq,
+            title=f"Reopened work — {finding.finding_number}",
+            instructions=reason,
+            status="OPEN",
+            created_at=_utcnow(),
+            updated_at=_utcnow(),
+        )
+        self.repo.add(work)
+        self.repo.flush()
+        self.events.emit(
+            session=session,
+            event_type=EVENT_FINDING_REOPENED,
+            entity_type="finding",
+            entity_id=finding.id,
+            finding_id=finding.id,
+            aircraft_id=finding.aircraft_id,
+            summary=f"Finding {finding.finding_number} reopened",
+            metadata={"reason": reason, "original_closed_by": finding.original_closed_by},
+            before={"status": "CLOSED", "closure_statement": finding.original_closure_statement},
+            after={"status": "REOPENED", "reopen_count": finding.reopen_count},
+        )
+        self.events.emit(
+            session=session,
+            event_type=EVENT_WORK_ITEM_CREATED,
+            entity_type="work_item",
+            entity_id=work.id,
+            finding_id=finding.id,
+            aircraft_id=finding.aircraft_id,
+            summary=f"New work opened after reopen of {finding.finding_number}",
+        )
+        self.repo.commit()
+        self.repo.refresh(finding)
+        return self.finding_out(finding)
+
+    def amend_record(self, record_id: str, payload: RecordAmendRequest, session: dict[str, Any]) -> TechnicalRecordOut:
+        self.authz.require(session, PERM_RECORD_AMEND)
+        org_id = self._org_id(session)
+        row = self.repo.get_technical_record(record_id)
+        if row is None or row.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Technical record not found")
+        reason = payload.reason.strip()
+        if not reason:
+            raise HTTPException(status_code=400, detail="Amendment reason is required")
+        ctx = self.eligibility.load(session, org_id)
+        self.eligibility.require_active_personnel(ctx)
+        latest = self.repo.latest_technical_record_revision(row.finding_id)
+        revision = int(payload.revision or (latest.revision if latest is not None else 1))
+        original = ""
+        try:
+            snapshot = json.loads(row.snapshot_json or "{}")
+            if isinstance(snapshot, dict):
+                original = json.dumps(snapshot.get("closure") or snapshot.get("notes") or "", default=str)
+        except json.JSONDecodeError:
+            original = row.snapshot_json[:500]
+        amendment = RecordAmendment(
+            organization_id=org_id,
+            technical_record_id=row.id,
+            finding_id=row.finding_id,
+            revision=revision,
+            field_path=payload.field_path or "notes",
+            original_value=original[:8000],
+            amended_value=payload.amended_value.strip(),
+            reason=reason,
+            actor_username=str(session.get("operator") or ""),
+            actor_user_id=str(session.get("user_id") or ctx.user_id or ""),
+            occurred_at=_utcnow(),
+        )
+        self.repo.add(amendment)
+        self.repo.flush()
+        finding = self.repo.get_finding(row.finding_id)
+        self.events.emit(
+            session=session,
+            event_type=EVENT_RECORD_AMENDED,
+            entity_type="technical_record",
+            entity_id=row.id,
+            finding_id=row.finding_id,
+            aircraft_id=finding.aircraft_id if finding else row.aircraft_id,
+            summary=f"Technical record {row.record_number} amended",
+            metadata={"reason": reason, "field_path": amendment.field_path, "revision": revision},
+            before={"original_value": amendment.original_value},
+            after={"amended_value": amendment.amended_value},
+        )
+        self.repo.commit()
+        self.repo.refresh(row)
+        return self.record_out(row)
 
     def list_records(self, session: dict[str, Any], *, aircraft_id: str | None = None) -> list[TechnicalRecordOut]:
         self.authz.require(session, PERM_RECORD_VIEW)
@@ -1478,8 +1735,10 @@ class FindingsService:
             until=until,
             limit=limit,
             offset=offset,
+            newest_first=True,
         )
-        return [self.event_out(r) for r in rows]
+        # Latest window, displayed oldest→newest so recent operational events are not clipped.
+        return [self.event_out(r) for r in reversed(rows)]
 
     def get_work_item(self, work_item_id: str, session: dict[str, Any]) -> WorkItemOut:
         self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW, PERM_WORK_PERFORM)

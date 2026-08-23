@@ -8,29 +8,13 @@ let dashboard = null;
 let findings = [];
 let selectedId = "";
 
-async function opsGet(path) {
-  const response = await fetch(`${API_BASE}${path}`, { credentials: "include" });
-  if (response.status === 401) notifyAuthRequired();
-  if (!response.ok) {
-    let detail = `Request failed (${response.status})`;
-    try {
-      const body = await response.json();
-      detail = body.detail || detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+async function opsRequest(method, path, body) {
+  const options = { credentials: "include", method };
+  if (body !== undefined) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
   }
-  return response.json();
-}
-
-async function opsPost(path, body) {
-  const response = await fetch(`${API_BASE}${path}`, {
-    credentials: "include",
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
+  const response = await fetch(`${API_BASE}${path}`, options);
   if (response.status === 401) notifyAuthRequired();
   let data = null;
   try {
@@ -44,6 +28,20 @@ async function opsPost(path, body) {
   }
   return data;
 }
+
+async function opsGet(path) {
+  return opsRequest("GET", path);
+}
+
+async function opsPost(path, body) {
+  return opsRequest("POST", path, body || {});
+}
+
+async function opsPatch(path, body) {
+  return opsRequest("PATCH", path, body || {});
+}
+
+export { opsGet, opsPost, opsPatch };
 
 function setHtml(id, html) {
   const node = document.getElementById(id);
@@ -262,13 +260,14 @@ export async function refreshFindingDetail() {
     return;
   }
   const f = detail.finding;
-  const work = detail.work_items[0];
+  const work = [...detail.work_items].reverse().find((w) => !["CLOSED", "CANCELLED"].includes(w.status)) || detail.work_items[0];
   host.innerHTML = `
     <article class="mx-card">
       <div class="mx-card-header"><h3>${esc(f.finding_number)}</h3>${statusChip(f.status)}</div>
       <p class="mx-title">${esc(f.title)}</p>
       <p class="mx-subtitle">${esc(f.aircraft_registration || f.aircraft_id)} · ATA ${esc(f.ata_chapter || "—")} · ${esc(f.priority)} · assigned ${esc(f.assigned_user || "—")}</p>
       <p>${esc(f.description || "")}</p>
+      ${f.status === "REOPENED" || f.reopen_count ? `<p class="mx-subtitle">Original closure by ${esc(f.original_closed_by || f.closed_by)} — ${esc(f.original_closure_statement || f.closure_statement)}. Reopened by ${esc(f.reopened_by || "—")}: ${esc(f.reopen_reason || "")}</p>` : ""}
       <div class="aviopec-actions">${actionButtons(f, work)}</div>
     </article>
     ${block("Work items", detail.work_items.map((w) => `<div><b>#${w.sequence_number}</b> ${esc(w.title)} ${statusChip(w.status)}</div>`).join(""))}
@@ -278,9 +277,27 @@ export async function refreshFindingDetail() {
     ${block("Signatures", detail.signatures.map((s) => `<div>${esc(s.purpose)} · ${esc(s.display_name_snapshot)} · rev ${esc(String(s.record_revision))} · ${esc(s.signed_at || "")}</div>`).join(""))}
     ${block("Inspection cycles", detail.inspections.map((i) => `<div>Cycle ${esc(String(i.cycle_number))} ${statusChip(i.status)} ${esc(i.rejection_reason || i.notes || "")}</div>`).join(""))}
     ${block("Timeline", detail.events.map((e) => `<div class="aviopec-event"><time>${esc((e.occurred_at || "").replace("T", " ").slice(0, 16))}</time><b>${esc(e.event_type)}</b> ${esc(e.summary)}</div>`).join(""))}
-    ${detail.technical_record ? `<article class="mx-card"><div class="mx-card-header"><h3>Technical record</h3></div><p class="mx-mono">${esc(detail.technical_record.record_number)}</p><pre class="aviopec-json">${esc(JSON.stringify(detail.technical_record.snapshot.closure || {}, null, 2))}</pre></article>` : ""}
+    ${detail.technical_record ? renderTechnicalRecordCard(detail.technical_record) : ""}
   `;
   bindDetailActions(host, f, work, detail);
+}
+
+function renderTechnicalRecordCard(record) {
+  const revisions = record.revisions || [];
+  const amendments = record.amendments || [];
+  const original = revisions.find((r) => Number(r.revision) === 1) || { snapshot: record.snapshot, closed_by: record.closed_by, closed_at: record.closed_at, revision: 1 };
+  const latest = revisions.find((r) => r.is_latest) || revisions[revisions.length - 1] || original;
+  const hasSupersede = Number(latest.revision || 1) > 1;
+  return `<article class="mx-card">
+    <div class="mx-card-header"><h3>Technical record</h3></div>
+    <p class="mx-mono">${esc(record.record_number)} · latest revision ${esc(String(record.latest_revision || 1))}</p>
+    <p class="mx-subtitle">Original snapshot is preserved. Later closures add revisions. Amendments never overwrite the original JSON.</p>
+    ${revisions.map((rev) => `<div class="aviopec-event"><b>Revision ${esc(String(rev.revision))}${rev.is_latest ? " (latest / current)" : Number(rev.revision) === 1 ? " (original closure)" : " (historical)"}</b><div>${esc(rev.closed_by)} · ${esc(rev.closed_at || "")}</div></div>`).join("")}
+    <h4>Original record</h4>
+    <pre class="aviopec-json">${esc(JSON.stringify((original.snapshot && original.snapshot.closure) || original.snapshot || {}, null, 2))}</pre>
+    ${hasSupersede ? `<h4>Superseding information (revision ${esc(String(latest.revision))})</h4><pre class="aviopec-json">${esc(JSON.stringify((latest.snapshot && latest.snapshot.closure) || latest.snapshot || {}, null, 2))}</pre>` : ""}
+    ${amendments.length ? `<h4>Amendments</h4>${amendments.map((a) => `<div class="aviopec-event aviopec-amendment"><b>${esc(a.field_path)}</b><div>Reason: ${esc(a.reason)}</div><div>Who: ${esc(a.actor_username)} · When: ${esc(a.occurred_at || "")}</div><div>Original: ${esc((a.original_value || "").slice(0, 240))}</div><div>Amended: ${esc(a.amended_value)}</div></div>`).join("")}` : '<p class="mx-subtitle">No amendments.</p>'}
+  </article>`;
 }
 
 function block(title, inner) {
@@ -289,18 +306,21 @@ function block(title, inner) {
 
 function actionButtons(finding, work) {
   const buttons = [];
-  if (can("finding.assign") && ["OPEN", "ASSIGNED"].includes(finding.status)) {
+  if (can("finding.assign") && ["OPEN", "ASSIGNED", "REOPENED"].includes(finding.status)) {
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="assign">Assign to technician</button>`);
   }
-  if (can("work.perform") && work) {
+  if (can("work.perform") && work && !["CLOSED", "CANCELLED"].includes(finding.status)) {
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="start">Start work</button>`);
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="action">Record maintenance action</button>`);
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="reference">Add technical reference</button>`);
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="attach">Add attachment metadata</button>`);
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="complete">Complete work</button>`);
   }
-  if (can("work.sign") && work) {
+  if (can("work.sign") && work && finding.status !== "CLOSED") {
     buttons.push(`<button type="button" class="mx-btn aviopec-action" data-ops="sign">Technician sign-off</button>`);
+  }
+  if (can("finding.reopen") && finding.status === "CLOSED") {
+    buttons.push(`<button type="button" class="mx-btn aviopec-action aviopec-danger" data-ops="reopen">Reopen finding</button>`);
   }
   return buttons.join("");
 }
@@ -345,6 +365,11 @@ function bindDetailActions(host, finding, work, detail) {
         } else if (op === "sign") {
           if (!confirmAction("Submit an immutable technician sign-off for this work item?")) return;
           await opsPost(`/work-items/${work.id}/sign`, { confirm: true });
+        } else if (op === "reopen") {
+          const reason = window.prompt("Reopen reason (required). Original closure will be preserved.");
+          if (!reason) return;
+          if (!confirmAction("Reopen this CLOSED finding? Original closure, sign-offs, inspections, and technical records will remain.")) return;
+          await opsPost(`/findings/${finding.id}/reopen`, { reason });
         }
         toast("Updated");
         await refreshFindingDetail();
@@ -414,14 +439,35 @@ export async function refreshRecordsWorkspace() {
     const rows = await opsGet("/technical-records");
     setHtml(
       "aviopecRecordsBody",
-      table(
-        ["Record", "Finding", "Aircraft", "Closed"],
-        rows.map(
+      rows
+        .map(
           (r) =>
-            `<tr><td class="mx-mono">${esc(r.record_number)}</td><td>${esc(r.finding_id)}</td><td>${esc(r.aircraft_id)}</td><td>${esc(r.closed_at || "")}</td></tr>`
+            `${renderTechnicalRecordCard(r)}<div class="aviopec-actions" style="margin:8px 0 18px">
+              ${can("technical_record.amend") ? `<button type="button" class="mx-btn aviopec-action aviopec-danger" data-amend="${esc(r.id)}">Amend record</button>` : ""}
+            </div>`
         )
-      )
+        .join("") || `<div class="mx-empty">No technical records.</div>`
     );
+    document.querySelectorAll("[data-amend]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const amended = window.prompt("Amended information (original snapshot is kept)");
+        if (!amended) return;
+        const reason = window.prompt("Amendment reason (required)");
+        if (!reason) return;
+        if (!confirmAction("Create a controlled amendment? The original technical record will not be overwritten.")) return;
+        try {
+          await opsPost(`/technical-records/${btn.getAttribute("data-amend")}/amendments`, {
+            amended_value: amended,
+            reason,
+            field_path: "notes",
+          });
+          toast("Amendment recorded");
+          await refreshRecordsWorkspace();
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+    });
   } catch (error) {
     setHtml("aviopecRecordsBody", `<div class="mx-empty">${esc(error.message)}</div>`);
   }
