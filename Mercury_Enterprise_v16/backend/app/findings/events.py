@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import record_audit
 from ..models import uid
-from .constants import TIMELINE_CATEGORIES
+from .constants import EVENT_LABELS, TIMELINE_CATEGORIES
 from .models import OperationalEvent
 from .repository import FindingsRepository
 
@@ -26,11 +26,23 @@ def dumps(value: Any) -> str:
 
 
 class EventRecorder:
-    """Writes immutable ops events + Mercury audit (never deletes)."""
+    """Writes immutable ops_events (canonical AVIOPEC store) + Mercury audit.
+
+    Application code never updates or deletes rows. Overlay tenant events
+    dual-write into this table via AviopecEventRecorder.
+    """
 
     def __init__(self, db: Session) -> None:
         self.db = db
         self.repo = FindingsRepository(db)
+
+    def _actor_user_id(self, username: str) -> str:
+        if not username:
+            return ""
+        from ..org.repository import OrgRepository
+
+        user = OrgRepository(self.db).get_user_by_username(username)
+        return user.id if user is not None else username
 
     def emit(
         self,
@@ -52,11 +64,16 @@ class EventRecorder:
         org_id = str(session.get("organization_id") or "")
         facility_id = str(session.get("site_id") or "")
         username = str(session.get("operator") or "")
+        payload = dict(metadata or {})
+        if finding_id and "finding_id" not in payload:
+            payload["finding_id"] = finding_id
+        if aircraft_id and "aircraft_id" not in payload:
+            payload["aircraft_id"] = aircraft_id
         event = OperationalEvent(
             id=uid(),
             organization_id=org_id,
             facility_id=facility_id,
-            actor_user_id=username,
+            actor_user_id=self._actor_user_id(username),
             actor_username=username,
             event_type=event_type,
             entity_type=entity_type,
@@ -67,9 +84,9 @@ class EventRecorder:
             occurred_at=_utcnow(),
             before_state=dumps(before),
             after_state=dumps(after),
-            metadata_json=dumps(metadata or {}),
+            metadata_json=dumps(payload),
             source=source,
-            summary=(summary or "")[:400],
+            summary=(summary or EVENT_LABELS.get(event_type, event_type))[:400],
         )
         self.repo.add(event)
         record_audit(

@@ -45,7 +45,7 @@ Dependencies (`backend/requirements.txt`): FastAPI, Uvicorn, SQLAlchemy 2, Alemb
 | Production | **PostgreSQL** via `DATABASE_URL=postgresql+psycopg://…` |
 | Local / pytest | **SQLite** default `sqlite:///./mercury.db`; `ensure_schema()` + `create_all` |
 | ORM | **SQLAlchemy 2.0** mapped classes (`Mapped` / `mapped_column`) |
-| Migrations | Alembic under `backend/alembic/versions/` (linear chain; head `20260821_0025`) |
+| Migrations | Alembic under `backend/alembic/versions/` (linear chain; head `20260821_0026`) |
 | IDs | String PKs (`uid()` UUID or stable public ids such as `org-aviation-east`) |
 
 ### Authentication
@@ -81,7 +81,8 @@ Validation: Pydantic request bodies. Pagination: `limit`/`offset` via `clamp_pag
 | Runner | `pytest` in `backend/tests/` |
 | Client | FastAPI `TestClient` |
 | Baseline (2026-08-21, before AVIOPEC foundation) | **715 passed, 2 failed, 1 skipped** |
-| After this session | **731 passed, 1 skipped** (`python -m pytest` in `backend/`). Isolated pytest SQLite: `backend/tests/_mercury_pytest.db`. |
+| After AVIOPEC foundation (`afcfe68`) | **731 passed, 1 skipped** |
+| After this hardening session | AVIOPEC+migrations **44 passed, 1 skipped**; remaining Mercury **698 passed** then closed-loop pagination fix **passed**. Isolated pytest SQLite: `backend/tests/_mercury_pytest.db`. |
 | Pre-existing failures | `test_work_order_list_filters_open_context_and_rbac` and `test_closed_loop_c_gmea_api_walk` failed on long-lived `mercury.db` missing `wo-demo-powerplant` / `WP-DEMO-001`. Pytest now uses `backend/tests/_mercury_pytest.db` unless `DATABASE_URL` is PostgreSQL or `MERCURY_TEST_KEEP_DATABASE_URL=1`. |
 | Frontend | Python tests that inspect JS strings (no browser suite in-repo) |
 | Migrations | `test_postgresql_migrations.py` (Alembic chain on SQLite batch; optional live Postgres) |
@@ -173,7 +174,7 @@ These already work in the repository (APIs + seed data + tests, except the two d
 | Inspection (AVIOPEC) | `ops_inspection_cycles` | Accept/reject/rework cycles. |
 | Technical record (AVIOPEC) | `ops_technical_records` | Closure snapshot. |
 | Technical record (MRO) | `technical_log_entries` | Existing logbook. |
-| Domain events | `aviopec_events` **and** `ops_events` | Two append-only stores (debt: unify). Dual-write to `audit_events`. |
+| Domain events | Canonical `ops_events`; overlay `aviopec_events` dual-writes | Aircraft timeline reads `ops_events`. `GET /api/v1/ops/events` is the ops audit list. |
 | Timeline | `timeline_events` (incidents) plus findings `/api/v1/aircraft/{id}/timeline` from `ops_events` | Incident timeline is the wrong aggregate for maintenance. |
 | Attachments | `platform_file_objects`, incident `evidence`, `ops_attachments` | Finding evidence metadata exists in ops_attachments. |
 | Incidents | `incidents` | Command/security incidents. Do **not** reuse as maintenance findings. |
@@ -193,7 +194,7 @@ Do not rewrite or replace these; AVIOPEC should **extend** them:
 - Fleet aircraft registry (org-scoped CRUD + registration uniqueness)
 - Org hierarchy and memberships
 - Platform facilities (physical buildings) and role templates
-- Personnel qualifications / authorizations (future sign-off eligibility)
+- Personnel qualifications / authorizations (**Alpha eligibility** for technician sign-off and inspector decisions)
 - Publications metadata (future technical references)
 - Work order / job card / logbook (future mapping, not Alpha finding workflow)
 - OpenAPI enrichment, rate limits, security headers, Compose/TLS deployment
@@ -207,10 +208,10 @@ Do not rewrite or replace these; AVIOPEC should **extend** them:
 
 - Login helpers copied across nearly every test file (`login_as`).
 - Audit wrappers duplicated per router (`_audit` in fleet, `_audit_org` in org, platform `_audit_required`).
-- Event emission split across `record_audit`, `event_framework.publish_sync`, Event Fabric, **`aviopec_events`**, and **`ops_events`**.
+- Event emission split across `record_audit`, `event_framework.publish_sync`, Event Fabric, **`aviopec_events`** (overlay compatibility), and **`ops_events`** (canonical operational store; overlay dual-writes here).
 - “Finding” in the UI is a deferred defect; Event Fabric catalog also has `FindingRaised`; AVIOPEC snags are `ops_findings` — three different meanings.
-- Authorization split: `aviopec/authorization.py` (session role matrix) vs `findings/authz.py` (intersect with `aviopec_profiles`).
-- Finding state machines: `aviopec/workflow.py` (official Alpha edges, including CANCELLED from IN_WORK and CLOSED only with inspection acceptance) vs `findings/constants.py` (inspection-only close/reject; IN_WORK → ASSIGNED allowed).
+- Authorization split: `aviopec/authorization.py` (session role matrix) vs `findings/authz.py` (intersect with `aviopec_profiles`). Permission **names** are now aliased (`finding.view`/`finding.read`, `inspection.view`/`inspection.read`).
+- Finding state machine: **IMPLEMENTED** — `findings` calls `aviopec.workflow.transition_finding_status`. Direct `finding.status = CLOSED` paths were removed.
 
 ### Oversized files
 
@@ -231,7 +232,7 @@ Do not rewrite or replace these; AVIOPEC should **extend** them:
 - Users are still not tenant-owned; isolation is membership-only (correct for multi-org humans).
 - `organization_id` on fleet tables is a string index, not a SQL FK (application-enforced).
 - Deferred defect statuses (`open|deferred|…`) remain a separate MEL concept from `ops_findings`.
-- Dual event stores and dual finding workflows (see Duplicated logic). Do not add a third findings table.
+- Dual event stores remain (`aviopec_events` overlay + canonical `ops_events`). Overlay dual-writes into `ops_events`. Do not add a third findings table or a third event table.
 
 ### Security concerns
 
@@ -264,7 +265,8 @@ Do not rewrite or replace these; AVIOPEC should **extend** them:
 
 - Foundation overlay isolation/permission tests live in `tests/test_aviopec_foundation.py`.
 - Finding E2E + east-operator isolation live in `tests/test_aviopec_alpha.py`.
-- Two pre-existing demo seed tests fail when WP-DEMO-001 / wo-demo-powerplant are absent.
+- Hardening matrix (nested IDOR, eligibility, numbering, timeline filters) live in `tests/test_aviopec_hardening.py`.
+- Closed-loop C-GMEA walk uses `limit=500` so demo `WP-DEMO-001` is not hidden by other suite-created packages.
 
 ### Fragile architecture
 

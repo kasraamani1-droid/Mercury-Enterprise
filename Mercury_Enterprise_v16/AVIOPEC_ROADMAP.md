@@ -4,19 +4,17 @@ Alpha is the finding / snag maintenance and quality workflow on Mercury Enterpri
 
 ## Alpha (this release)
 
-Organization → facility → users → aircraft → finding → assignment → work → maintenance action → references → technician sign-off → inspection → reject/rework → accept → closure → technical record → aircraft timeline → audit → tenant isolation.
+Organization → facility → users → aircraft → finding → assignment → work → maintenance action → references → technician sign-off (personnel eligibility) → inspection (independent by default) → reject/rework (append-only cycles) → accept → closure → technical record snapshot → aircraft timeline (`ops_events`) → audit → tenant isolation.
 
 AI is an advisory interface only (no LLM certification, no invented references).
 
-## Next
+## Next (highest value after this hardening)
 
-- Configurable numbering rules in Administration UI
-- Cloud object storage for attachments (metadata already exists)
-- Regulatory-quality PDF of technical records
-- MFA / SSO already architected in Mercury; enforce for aviation customers
-- Org-customizable permission maps (templates exist)
-- Recurring-defect analytics from structured ATA / action fields
-- Optional LLM behind the same `/ops/ai/assist` contract with citation enforcement
+1. Administration UI for numbering rules and independent-inspection policy
+2. Controlled **amendment / reopen** after CLOSED (traceable supersede)
+3. Production object storage for attachment bytes
+4. Technical-record PDF export
+5. Org-customizable permission maps in UI
 
 ## Later product modules (do not start in Alpha)
 

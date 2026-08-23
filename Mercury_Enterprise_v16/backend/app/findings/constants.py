@@ -15,15 +15,15 @@ FINDING_STATUSES = frozenset(
     }
 )
 
-# Controlled finding transitions. Inspection-driven edges are empty here
-# and applied only by inspection accept/reject services.
+# Canonical finding transitions (must match aviopec.workflow.ALLOWED_TRANSITIONS).
+# CLOSED from AWAITING_INSPECTION additionally requires inspection_accepted=True.
 FINDING_TRANSITIONS: dict[str, frozenset[str]] = {
     "OPEN": frozenset({"ASSIGNED", "CANCELLED"}),
     "ASSIGNED": frozenset({"IN_WORK", "OPEN", "CANCELLED"}),
-    "IN_WORK": frozenset({"AWAITING_INSPECTION", "ASSIGNED"}),
-    "AWAITING_INSPECTION": frozenset(),
-    "REJECTED": frozenset({"REWORK"}),
-    "REWORK": frozenset({"AWAITING_INSPECTION"}),
+    "IN_WORK": frozenset({"AWAITING_INSPECTION", "CANCELLED"}),
+    "AWAITING_INSPECTION": frozenset({"REJECTED", "CLOSED"}),
+    "REJECTED": frozenset({"REWORK", "CANCELLED"}),
+    "REWORK": frozenset({"AWAITING_INSPECTION", "CANCELLED"}),
     "CLOSED": frozenset(),
     "CANCELLED": frozenset(),
 }
@@ -103,24 +103,41 @@ AVIOPEC_ROLES = frozenset(
     }
 )
 
-# Granular permissions (enforced server-side).
+# Granular permissions (enforced server-side). finding.view/read and
+# inspection.view/read are aliases — both names are granted together.
 PERM_FINDING_CREATE = "finding.create"
 PERM_FINDING_EDIT = "finding.edit"
 PERM_FINDING_ASSIGN = "finding.assign"
 PERM_FINDING_PRIORITY = "finding.change_priority"
 PERM_FINDING_CLOSE = "finding.close"
 PERM_FINDING_READ = "finding.read"
+PERM_FINDING_VIEW = "finding.view"
+PERM_WORK_CREATE = "work.create"
 PERM_WORK_PERFORM = "work.perform"
+PERM_WORK_COMPLETE = "work.complete"
 PERM_WORK_EDIT = "work.edit"
 PERM_WORK_SIGN = "work.sign"
+PERM_REFERENCE_ADD = "reference.add"
+PERM_ATTACHMENT_ADD = "attachment.add"
 PERM_INSPECTION_SUBMIT = "inspection.submit"
 PERM_INSPECTION_ACCEPT = "inspection.accept"
 PERM_INSPECTION_REJECT = "inspection.reject"
 PERM_INSPECTION_READ = "inspection.read"
+PERM_INSPECTION_VIEW = "inspection.view"
 PERM_RECORD_VIEW = "technical_record.view"
 PERM_RECORD_EXPORT = "technical_record.export"
 PERM_TIMELINE_VIEW = "timeline.view"
 PERM_AUDIT_VIEW = "audit.view"
+
+PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
+    PERM_FINDING_VIEW: (PERM_FINDING_VIEW, PERM_FINDING_READ),
+    PERM_FINDING_READ: (PERM_FINDING_VIEW, PERM_FINDING_READ),
+    PERM_INSPECTION_VIEW: (PERM_INSPECTION_VIEW, PERM_INSPECTION_READ),
+    PERM_INSPECTION_READ: (PERM_INSPECTION_VIEW, PERM_INSPECTION_READ),
+    PERM_WORK_CREATE: (PERM_WORK_CREATE, PERM_WORK_EDIT),
+    PERM_WORK_EDIT: (PERM_WORK_EDIT, PERM_WORK_CREATE),
+    PERM_WORK_COMPLETE: (PERM_WORK_COMPLETE, PERM_WORK_PERFORM),
+}
 
 ALL_OPS_PERMISSIONS = frozenset(
     {
@@ -130,13 +147,19 @@ ALL_OPS_PERMISSIONS = frozenset(
         PERM_FINDING_PRIORITY,
         PERM_FINDING_CLOSE,
         PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
+        PERM_WORK_CREATE,
         PERM_WORK_PERFORM,
+        PERM_WORK_COMPLETE,
         PERM_WORK_EDIT,
         PERM_WORK_SIGN,
+        PERM_REFERENCE_ADD,
+        PERM_ATTACHMENT_ADD,
         PERM_INSPECTION_SUBMIT,
         PERM_INSPECTION_ACCEPT,
         PERM_INSPECTION_REJECT,
         PERM_INSPECTION_READ,
+        PERM_INSPECTION_VIEW,
         PERM_RECORD_VIEW,
         PERM_RECORD_EXPORT,
         PERM_TIMELINE_VIEW,
@@ -146,6 +169,7 @@ ALL_OPS_PERMISSIONS = frozenset(
         "user.create",
         "user.manage",
         "aircraft.create",
+        "aircraft.view",
         "aircraft.edit",
     }
 )
@@ -153,14 +177,20 @@ ALL_OPS_PERMISSIONS = frozenset(
 TECHNICIAN_PERMS = frozenset(
     {
         PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
         PERM_FINDING_CREATE,
         PERM_FINDING_EDIT,
+        PERM_WORK_CREATE,
         PERM_WORK_PERFORM,
+        PERM_WORK_COMPLETE,
         PERM_WORK_EDIT,
         PERM_WORK_SIGN,
+        PERM_REFERENCE_ADD,
+        PERM_ATTACHMENT_ADD,
         PERM_INSPECTION_SUBMIT,
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
+        "aircraft.view",
         "aircraft.edit",
     }
 )
@@ -171,6 +201,7 @@ SUPERVISOR_PERMS = TECHNICIAN_PERMS | frozenset(
         PERM_FINDING_PRIORITY,
         PERM_FINDING_CLOSE,
         PERM_INSPECTION_READ,
+        PERM_INSPECTION_VIEW,
         PERM_AUDIT_VIEW,
         "facility.manage",
         "user.manage",
@@ -181,12 +212,15 @@ SUPERVISOR_PERMS = TECHNICIAN_PERMS | frozenset(
 INSPECTOR_PERMS = frozenset(
     {
         PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
         PERM_INSPECTION_READ,
+        PERM_INSPECTION_VIEW,
         PERM_INSPECTION_ACCEPT,
         PERM_INSPECTION_REJECT,
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
         PERM_AUDIT_VIEW,
+        "aircraft.view",
     }
 )
 
@@ -195,10 +229,13 @@ MANAGER_PERMS = SUPERVISOR_PERMS | frozenset({PERM_RECORD_EXPORT, "organization.
 ENGINEER_PERMS = frozenset(
     {
         PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
         PERM_FINDING_CREATE,
         PERM_FINDING_EDIT,
+        PERM_REFERENCE_ADD,
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
+        "aircraft.view",
         "aircraft.edit",
     }
 )
@@ -206,13 +243,26 @@ ENGINEER_PERMS = frozenset(
 PLANNER_PERMS = frozenset(
     {
         PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
         PERM_FINDING_ASSIGN,
+        PERM_WORK_CREATE,
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
+        "aircraft.view",
     }
 )
 
-READONLY_PERMS = frozenset({PERM_FINDING_READ, PERM_RECORD_VIEW, PERM_TIMELINE_VIEW})
+READONLY_PERMS = frozenset(
+    {
+        PERM_FINDING_READ,
+        PERM_FINDING_VIEW,
+        PERM_INSPECTION_READ,
+        PERM_INSPECTION_VIEW,
+        PERM_RECORD_VIEW,
+        PERM_TIMELINE_VIEW,
+        "aircraft.view",
+    }
+)
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     "administrator": ALL_OPS_PERMISSIONS,
@@ -233,12 +283,19 @@ SESSION_ROLE_OPS_PERMS: dict[str, frozenset[str]] = {
     "Viewer": READONLY_PERMS,
 }
 
+EVENT_ORGANIZATION_CREATED = "ORGANIZATION_CREATED"
+EVENT_FACILITY_CREATED = "FACILITY_CREATED"
+EVENT_AIRCRAFT_CREATED = "AIRCRAFT_CREATED"
+EVENT_AIRCRAFT_UPDATED = "AIRCRAFT_UPDATED"
 EVENT_FINDING_CREATED = "FINDING_CREATED"
 EVENT_FINDING_ASSIGNED = "FINDING_ASSIGNED"
+EVENT_FINDING_REASSIGNED = "FINDING_REASSIGNED"
 EVENT_FINDING_STATUS_CHANGED = "FINDING_STATUS_CHANGED"
 EVENT_FINDING_UPDATED = "FINDING_UPDATED"
+EVENT_WORK_ITEM_CREATED = "WORK_ITEM_CREATED"
 EVENT_WORK_STARTED = "WORK_STARTED"
 EVENT_WORK_COMPLETED = "WORK_COMPLETED"
+EVENT_WORK_ITEM_COMPLETED = "WORK_ITEM_COMPLETED"
 EVENT_WORK_BLOCKED = "WORK_BLOCKED"
 EVENT_MAINTENANCE_ACTION_ADDED = "MAINTENANCE_ACTION_ADDED"
 EVENT_REFERENCE_ADDED = "REFERENCE_ADDED"
@@ -247,6 +304,8 @@ EVENT_TECHNICIAN_SIGNED = "TECHNICIAN_SIGNED"
 EVENT_INSPECTION_SUBMITTED = "INSPECTION_SUBMITTED"
 EVENT_INSPECTION_ACCEPTED = "INSPECTION_ACCEPTED"
 EVENT_INSPECTION_REJECTED = "INSPECTION_REJECTED"
+EVENT_REWORK_STARTED = "REWORK_STARTED"
+EVENT_REWORK_COMPLETED = "REWORK_COMPLETED"
 EVENT_CORRECTIVE_ACTION_ADDED = "CORRECTIVE_ACTION_ADDED"
 EVENT_FINDING_CLOSED = "FINDING_CLOSED"
 EVENT_FINDING_CANCELLED = "FINDING_CANCELLED"
@@ -254,13 +313,27 @@ EVENT_AIRCRAFT_STATUS_CHANGED = "AIRCRAFT_STATUS_CHANGED"
 EVENT_TECHNICAL_RECORD_CREATED = "TECHNICAL_RECORD_CREATED"
 EVENT_USER_PERMISSION_CHANGED = "USER_PERMISSION_CHANGED"
 
+# WORK_COMPLETED is the stored name for work-item completion (kept for Alpha
+# history). WORK_ITEM_COMPLETED is the documented alias — filters match both.
+EVENT_TYPE_ALIASES: dict[str, tuple[str, ...]] = {
+    EVENT_WORK_ITEM_COMPLETED: (EVENT_WORK_ITEM_COMPLETED, EVENT_WORK_COMPLETED),
+    EVENT_WORK_COMPLETED: (EVENT_WORK_ITEM_COMPLETED, EVENT_WORK_COMPLETED),
+}
+
 TIMELINE_CATEGORIES = {
+    EVENT_ORGANIZATION_CREATED: "personnel",
+    EVENT_FACILITY_CREATED: "personnel",
+    EVENT_AIRCRAFT_CREATED: "aircraft",
+    EVENT_AIRCRAFT_UPDATED: "aircraft",
     EVENT_FINDING_CREATED: "maintenance",
     EVENT_FINDING_ASSIGNED: "personnel",
+    EVENT_FINDING_REASSIGNED: "personnel",
     EVENT_FINDING_STATUS_CHANGED: "maintenance",
     EVENT_FINDING_UPDATED: "maintenance",
+    EVENT_WORK_ITEM_CREATED: "maintenance",
     EVENT_WORK_STARTED: "maintenance",
     EVENT_WORK_COMPLETED: "maintenance",
+    EVENT_WORK_ITEM_COMPLETED: "maintenance",
     EVENT_WORK_BLOCKED: "maintenance",
     EVENT_MAINTENANCE_ACTION_ADDED: "maintenance",
     EVENT_REFERENCE_ADDED: "engineering",
@@ -269,12 +342,46 @@ TIMELINE_CATEGORIES = {
     EVENT_INSPECTION_SUBMITTED: "quality",
     EVENT_INSPECTION_ACCEPTED: "quality",
     EVENT_INSPECTION_REJECTED: "quality",
+    EVENT_REWORK_STARTED: "quality",
+    EVENT_REWORK_COMPLETED: "quality",
     EVENT_CORRECTIVE_ACTION_ADDED: "maintenance",
     EVENT_FINDING_CLOSED: "quality",
     EVENT_FINDING_CANCELLED: "quality",
     EVENT_AIRCRAFT_STATUS_CHANGED: "aircraft",
     EVENT_TECHNICAL_RECORD_CREATED: "quality",
     EVENT_USER_PERMISSION_CHANGED: "personnel",
+}
+
+EVENT_LABELS = {
+    EVENT_ORGANIZATION_CREATED: "Organization created",
+    EVENT_FACILITY_CREATED: "Facility created",
+    EVENT_AIRCRAFT_CREATED: "Aircraft created",
+    EVENT_AIRCRAFT_UPDATED: "Aircraft updated",
+    EVENT_FINDING_CREATED: "Finding created",
+    EVENT_FINDING_ASSIGNED: "Finding assigned",
+    EVENT_FINDING_REASSIGNED: "Finding reassigned",
+    EVENT_FINDING_STATUS_CHANGED: "Finding status changed",
+    EVENT_FINDING_UPDATED: "Finding updated",
+    EVENT_WORK_ITEM_CREATED: "Work item created",
+    EVENT_WORK_STARTED: "Work started",
+    EVENT_WORK_COMPLETED: "Work item completed",
+    EVENT_WORK_ITEM_COMPLETED: "Work item completed",
+    EVENT_WORK_BLOCKED: "Work blocked",
+    EVENT_MAINTENANCE_ACTION_ADDED: "Maintenance action recorded",
+    EVENT_REFERENCE_ADDED: "Reference added",
+    EVENT_ATTACHMENT_ADDED: "Evidence attached",
+    EVENT_TECHNICIAN_SIGNED: "Technician signed",
+    EVENT_INSPECTION_SUBMITTED: "Submitted for inspection",
+    EVENT_INSPECTION_ACCEPTED: "Inspection accepted",
+    EVENT_INSPECTION_REJECTED: "Inspection rejected",
+    EVENT_REWORK_STARTED: "Rework started",
+    EVENT_REWORK_COMPLETED: "Rework completed",
+    EVENT_CORRECTIVE_ACTION_ADDED: "Corrective action recorded",
+    EVENT_FINDING_CLOSED: "Finding closed",
+    EVENT_FINDING_CANCELLED: "Finding cancelled",
+    EVENT_AIRCRAFT_STATUS_CHANGED: "Aircraft status changed",
+    EVENT_TECHNICAL_RECORD_CREATED: "Technical record created",
+    EVENT_USER_PERMISSION_CHANGED: "User permission changed",
 }
 
 SIGN_STATEMENT = (

@@ -16,7 +16,7 @@ The product is **operational objects, workflows, events, permissions, and tracea
 | Users | `org_users` + `memberships` | Do not force a single `users.organization_id` PK; membership is the tenant grant. Profile fields live on `org_users`. |
 | Aircraft | Existing `aircraft` | Extend columns; do not clone a registry. |
 | Findings | Existing `backend/app/findings/` (`ops_*` tables) | Do **not** clone `aviopec_findings`. Do not reuse `incidents` or `deferred_defects`. |
-| Events | `aviopec_events` (tenant overlay) + `ops_events` (findings timeline) + `audit_events` | Unify onto one domain store next; dual-write Mercury audit until then. |
+| Events | **`ops_events` canonical timeline**; `aviopec_events` overlay dual-writes; `audit_events` compliance log | Do not add a third domain event table. |
 | Authn | Preserve cookie sessions | Not broken. |
 | Authz | Granular permissions on the existing role matrix | Job titles are not authorization. |
 
@@ -199,7 +199,8 @@ Operational findings (already present — extend, do not replace):
 /api/v1/work-items
 /api/v1/inspections
 /api/v1/technical-records
-/api/v1/events                 (ops_events)
+/api/v1/ops/events              (ops_events; prefer this)
+/api/v1/events                 (connectors event bus occupies this path first)
 /api/v1/aircraft/{id}/timeline
 /api/v1/ops/me
 /api/v1/ops/dashboard

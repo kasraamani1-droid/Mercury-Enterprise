@@ -57,19 +57,67 @@ Three layers coexist:
 
 ## Permissions
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED** (org-custom maps **PLANNED**)
 
-- **Current:** `PERMISSIONS_BY_ROLE` plus `PermissionService`. AVIOPEC strings (`organization.manage`, `aircraft.create`, `finding.close`, …) are merged into the session matrix. Helper `aviopec.authorization.require_permission`. Findings also use `findings/authz.py` intersected with `aviopec_profiles`.
-- **Missing:** One authorization helper used by both overlay and findings. Operator/Reviewer matrix vs profile overlay can disagree.
-- **Recommended:** Keep the existing RBAC engine. Point findings services at the same permission names. Do not invent a second RBAC store. Do not hardcode job titles in domain services.
+- **Current:** Overlay catalog + findings `AviopecAuthz` with aliases (`finding.view`↔`finding.read`, `inspection.view`↔`inspection.read`). Defaults exist for administrator, manager, supervisor, technician, inspector, engineer, planner, readonly. Enforced in services, not the UI.
+- **Missing:** Per-organization permission editor UI.
+- **Recommended:** Keep permissions authoritative. Do not hardcode business rules to role name strings.
 
 ## Tenant isolation
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED** for AVIOPEC ops APIs (**PARTIAL** for global Mercury `/org/users`)
 
-- **Current:** Membership-gated org switch; org-scoped fleet/planning/etc. Overlay APIs 404 get-by-id / 403 foreign `organization_id` query. Findings E2E denies east operator on demo-org findings. Documented in `docs/engineering/TENANT_ISOLATION.md`.
+- **Current:** Nested findings/work/action/reference/attachment/signature/inspection/record/timeline routes org-scope the parent chain and 404 cross-tenant ids. Attachment to `maintenance_action` / `inspection` is org-scoped.
 - **Missing:** SQL FK from tenant tables to `organizations.id`; global `GET /org/users`.
-- **Recommended:** Keep the recipe: session user → org → scope query → 404 on cross-tenant IDs. Do not rely on UI filtering.
+- **Recommended:** Keep the recipe: session user → org → scope query → 404 on cross-tenant IDs.
+
+## Finding numbering
+
+**Status: IMPLEMENTED** (admin UI **PLANNED**)
+
+- **Current:** `aviopec_numbering_rules` per organization. Format `{prefix}-{type}-{year}-{seq}` (example `AVP-CL35-2026-001284`). Type token is the aircraft **model code**, not a hardcoded CL35. Sequence increment uses `SELECT … FOR UPDATE` on PostgreSQL; unique `(organization_id, finding_number)` plus create retry on IntegrityError. Optional facility token / sequence length columns exist.
+- **Missing:** Administration UI to edit prefix/pattern per org.
+- **Recommended:** Keep the numbering service. Do not add a second counter table.
+
+## Finding workflow
+
+**Status: IMPLEMENTED**
+
+- **Current:** `aviopec/workflow.py` is the only legal finding matrix. Findings service persists via `_transition_finding` → `transition_finding_status`. CLOSED requires `inspection_accepted=True`. CANCELLED allowed from OPEN/ASSIGNED/IN_WORK/REJECTED/REWORK.
+- **Missing:** Amendment/reopen workflow after CLOSED.
+- **Recommended:** Do not add a second state machine.
+
+## Technician Sign-Off
+
+**Status: IMPLEMENTED** (full licence LMS **PLANNED**)
+
+- **Current:** `work.sign` plus active personnel, facility membership, and a current `stamp` or `aca` authorization. Signatures store identity + authorization snapshot + hash + revision. No update API.
+- **Missing:** Licence category / aircraft endorsement checks.
+- **Recommended:** Keep insert-only signatures. Corrections = new revision after rework.
+
+## Inspection
+
+**Status: IMPLEMENTED** (org policy UI **PLANNED**)
+
+- **Current:** `inspection.accept` / `inspection.reject` plus personnel `independent_inspection` (or `aca`) authorization. Default org policy `organizations.independent_inspection_required=true`: the technician who signed cannot inspect. Cycles are append-only.
+- **Missing:** UI to disable independence per organization.
+- **Recommended:** Extend cycles. Do not overwrite rejected rows.
+
+## Aircraft Timeline
+
+**Status: IMPLEMENTED**
+
+- **Current:** `GET /api/v1/aircraft/{id}/timeline` projects `ops_events` with pagination, event-type, and date filters. Overlay aircraft events dual-write into `ops_events`. Labels are human-readable.
+- **Missing:** Richer UI grouping.
+- **Recommended:** Do not add a third timeline table.
+
+## Audit Events
+
+**Status: IMPLEMENTED** (single physical table **PARTIAL**)
+
+- **Current:** Canonical timeline = `ops_events`. Overlay `aviopec_events` dual-writes. Both dual-write Mercury `audit_events`. Taxonomy: `docs/AVIOPEC_EVENTS.md`. List path: `GET /api/v1/ops/events`. Mercury connectors occupy `GET /api/v1/events`.
+- **Missing:** Dropping `aviopec_events` after a compatibility window; unifying the `/events` URL without breaking the connectors bus.
+- **Recommended:** Do not add a fourth store.
 
 ## Aircraft
 
@@ -81,27 +129,11 @@ Three layers coexist:
 
 ## Findings
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED** (MEL deferred-defect UI remains a **separate** Mercury concept — **PARTIAL** product naming)
 
-- **Current:** `ops_findings` with title, ATA, zone, priority, severity, operational impact, assignment, due date, finding_number. APIs under `/api/v1/findings`. Demo seed (C-GAVP / Graphical WX). Mercury UI “Finding” remains `deferred_defects`; command `incidents` remain security/ops.
-- **Missing:** Unify workflow with `aviopec/workflow.py`. Frontend Workspace object vs deferred-defect collision still needs product care.
+- **Current:** `ops_findings` with title, ATA, zone, priority, severity, operational impact, assignment, due date, finding_number. APIs under `/api/v1/findings`. Demo seed (C-GAVP / Graphical WX). Workflow uses `aviopec/workflow.py`.
+- **Missing:** Frontend Workspace object vs deferred-defect collision still needs product care.
 - **Recommended:** **Do not** add `aviopec_findings`. **Do not** overload `incidents` or `deferred_defects`. Keep deferred defects for MEL. Extend `ops_findings`.
-
-## Finding numbering
-
-**Status: PARTIAL**
-
-- **Current:** `aviopec_numbering_rules` per organization. Unique `(organization_id, finding_number)`.
-- **Missing:** Org-configurable pattern UI; guaranteed `AVP-CL35-2026-######` product format in all orgs (demo org is seeded).
-- **Recommended:** Keep the numbering service on `aviopec_numbering_rules`. Do not add a second counter table.
-
-## Finding workflow
-
-**Status: NEEDS_REFACTOR**
-
-- **Current:** Official Alpha edges live in `aviopec/workflow.py` (CLOSED only from AWAITING_INSPECTION with inspection acceptance; CANCELLED from several states). Persistence uses `findings/constants.py` + `findings/workflow.py` (AWAITING_INSPECTION has no service edges; inspection service only; IN_WORK → ASSIGNED allowed).
-- **Missing:** One transition function used by the findings service.
-- **Recommended:** Point `findings` at `aviopec.workflow.transition_finding_status`. Do not use the generic platform workflow engine as the system of record.
 
 ## Work Items
 
@@ -131,61 +163,33 @@ Three layers coexist:
 
 **Status: PARTIAL**
 
-- **Current:** `ops_attachments` plus `platform_file_objects` and incident evidence.
+- **Current:** `ops_attachments` plus `platform_file_objects` and incident evidence. Create is tenant-scoped through the parent finding/work/action/inspection. No public byte URLs in Alpha (metadata `storage_path` only).
 - **Missing:** Bytes storage policy for production object store; virus scan.
 - **Recommended:** Reuse platform file storage; keep `ops_attachments` metadata. No new object store this session.
 
-## Technician Sign-Off
-
-**Status: PARTIAL**
-
-- **Current:** Immutable `ops_signatures` on work items. Mercury digital stamps remain for MRO certification.
-- **Missing:** Personnel-authorization eligibility gate on every sign-off.
-- **Recommended:** Keep `ops_signatures` insert-only. Wire eligibility to personnel later.
-
-## Inspection
-
-**Status: PARTIAL**
-
-- **Current:** `ops_inspection_cycles` accept/reject with reason; reinspection inserts a new cycle. Job-card inspection remains a separate MRO path.
-- **Missing:** Align close-gate with `aviopec.workflow` (`inspection_accepted` flag).
-- **Recommended:** Extend cycles. Do not add `aviopec_inspections`.
-
 ## Rejection / Rework / Reinspection
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED**
 
-- **Current:** Finding reject → REWORK → new inspection cycle exists in `findings` services and `test_aviopec_alpha.py`.
-- **Missing:** Same transition table as `aviopec/workflow.py` (CANCELLED from REJECTED/REWORK).
-- **Recommended:** Unify the state machine; do not add a parallel loop.
+- **Current:** Reject keeps cycle 1. Rework emits `REWORK_STARTED`. Resubmit emits `REWORK_COMPLETED` and inserts cycle 2. Cycle 1 is never overwritten.
+- **Missing:** None for Alpha loop integrity.
+- **Recommended:** Do not add a parallel loop.
 
 ## Closure
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED** (amendment/reopen **PLANNED**)
 
-- **Current:** Findings close after inspection accept; technical record snapshot; row becomes immutable. Official helper still requires `inspection_accepted=True`.
-- **Missing:** Single close function used by both packages.
-- **Recommended:** Call `transition_finding_status(..., inspection_accepted=True)` from the findings close path.
+- **Current:** Close only via `transition_finding_status(..., inspection_accepted=True)` after accepted inspection. Row becomes immutable. Corrections require a future amendment/reopen — Alpha documents that closed records are not casually edited.
+- **Missing:** Controlled reopen / superseding record API.
+- **Recommended:** Do not PATCH closed findings.
 
 ## Technical Records
 
-**Status: PARTIAL**
+**Status: IMPLEMENTED** (PDF **PLANNED**)
 
-- **Current:** `ops_technical_records` snapshot at close. Mercury `technical_log_entries` remain logbook.
+- **Current:** `ops_technical_records` JSON snapshot at close (`aviopec.technical_record.v1`) including aircraft identity, work, actions, references, attachment metadata, signatures, inspection cycles, rejection/rework, closure. Snapshot is not regenerated from later mutable state. No update API.
 - **Missing:** PDF export.
 - **Recommended:** Keep the snapshot table. PDF later.
-
-## Aircraft Timeline
-
-**Status: PARTIAL**
-
-- **Current:** `/api/v1/aircraft/{id}/timeline` projects `ops_events`. Incident `timeline_events` remain security/ops.
-- **Missing:** Overlay `aviopec_events` are not yet projected onto that timeline.
-- **Recommended:** Unify event stores, then project one stream. Do not add a third timeline table.
-
-## Audit Events
-
-**Status: PARTIAL**
 
 - **Current:** `audit_events` (Mercury). `ops_events` (findings timeline). `aviopec_events` (tenant overlay). Both domain stores dual-write `record_audit`. GET-only overlay events API.
 - **Missing:** One append-only domain event table.
@@ -232,16 +236,16 @@ Three layers coexist:
 
 **Status: PARTIAL**
 
-- **Current:** Broad backend suite plus `tests/test_aviopec_foundation.py` (org isolation, facility ownership, cross-tenant aircraft, permissions, append-only events, state machine) and `tests/test_aviopec_alpha.py` (finding lifecycle E2E).
+- **Current:** `tests/test_aviopec_foundation.py`, `tests/test_aviopec_alpha.py`, `tests/test_aviopec_hardening.py` (cross-tenant matrix, eligibility, numbering uniqueness, inspection cycles, timeline filters, AI non-mutation).
 - **Missing:** Browser E2E. Two pre-existing Mercury seed tests may fail (`WP-DEMO-001`, `wo-demo-powerplant`).
-- **Recommended:** Do not claim the whole suite green while those seed tests fail; record them. Add tests for every new critical foundation change.
+- **Recommended:** Do not claim the whole suite green while those seed tests fail; record them.
 
 ## Security
 
 **Status: PARTIAL**
 
-- **Current:** Strong session/OIDC/cookie/rate-limit/header baseline. Server-side RBAC. AVIOPEC granular grants on the session matrix. Finding rows become immutable after close.
-- **Missing:** MFA enforcement; org-scoped Mercury `/org/users`; unified findings+overlay authorization.
+- **Current:** Server-side RBAC; nested resource 404; personnel eligibility on sign/inspect; independent inspection default; immutable signatures/cycles/records/events. AI assist cannot sign, inspect, close, or cross tenants.
+- **Missing:** MFA enforcement; org-scoped Mercury `/org/users`.
 - **Recommended:** Keep the stack; close isolation gaps on every new endpoint.
 
 ## Documentation
@@ -263,23 +267,23 @@ Three layers coexist:
 | Users | PARTIAL |
 | Authentication | EXISTS |
 | Roles | PARTIAL |
-| Permissions | PARTIAL |
-| Tenant isolation | PARTIAL |
+| Permissions | IMPLEMENTED (custom maps PLANNED) |
+| Tenant isolation | IMPLEMENTED (ops APIs); PARTIAL (`/org/users`) |
 | Aircraft | PARTIAL |
-| Findings | PARTIAL |
-| Finding numbering | PARTIAL |
-| Finding workflow | NEEDS_REFACTOR |
+| Findings | IMPLEMENTED |
+| Finding numbering | IMPLEMENTED (UI PLANNED) |
+| Finding workflow | IMPLEMENTED |
 | Work Items | PARTIAL |
 | Maintenance Actions | PARTIAL |
 | Technical References | PARTIAL |
 | Attachments | PARTIAL |
-| Technician Sign-Off | PARTIAL |
-| Inspection | PARTIAL |
-| Rejection / Rework / Reinspection | PARTIAL |
-| Closure | PARTIAL |
-| Technical Records | PARTIAL |
-| Aircraft Timeline | PARTIAL |
-| Audit Events | PARTIAL |
+| Technician Sign-Off | IMPLEMENTED (licence LMS PLANNED) |
+| Inspection | IMPLEMENTED (policy UI PLANNED) |
+| Rejection / Rework / Reinspection | IMPLEMENTED |
+| Closure | IMPLEMENTED (reopen PLANNED) |
+| Technical Records | IMPLEMENTED (PDF PLANNED) |
+| Aircraft Timeline | IMPLEMENTED |
+| Audit Events | IMPLEMENTED (overlay table retained) |
 | Dashboards | PARTIAL |
 | Search | PARTIAL |
 | AI foundation | PARTIAL (do not expand now) |

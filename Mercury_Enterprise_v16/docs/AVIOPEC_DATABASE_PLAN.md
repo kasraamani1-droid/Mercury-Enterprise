@@ -27,7 +27,7 @@ Production schema authority: **PostgreSQL + Alembic**. SQLite `ensure_schema()` 
 | signatures | **Exists** | `ops_signatures` |
 | inspections / inspection_cycles | **Exists** | `ops_inspection_cycles` |
 | technical_records | **Exists** | `ops_technical_records` |
-| events | **Create overlay now** + existing ops store | `aviopec_events` and `ops_events` |
+| events | **Canonical `ops_events`** + overlay dual-write | `ops_events` and `aviopec_events` |
 | audit_logs | **Keep** | `audit_events` (Mercury). Dual-write from AVIOPEC. |
 
 ---
@@ -186,4 +186,5 @@ Every operational AVIOPEC row except:
 
 - Alembic `20260821_0024` — org/site/aircraft Alpha columns + findings/`ops_*` tables + numbering + profiles
 - Alembic `20260821_0025` — `org_users` profile fields + `aviopec_events` + related indexes (`down_revision` `20260821_0024`)
+- Alembic `20260821_0026` — `independent_inspection_required`, numbering `sequence_length` / facility token, signature `authorization_snapshot`
 - SQLite: `ensure_schema()` ALTERs for new columns + `create_all` for new tables

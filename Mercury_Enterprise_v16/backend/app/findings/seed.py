@@ -60,6 +60,10 @@ def seed_aviopec(db: Session) -> None:
             pass
         org_repo.add_organization(org)
         db.flush()
+    if hasattr(org, "independent_inspection_required"):
+        current = str(getattr(org, "independent_inspection_required", "") or "").strip()
+        if current == "":
+            org.independent_inspection_required = "true"
 
     site = org_repo.get_site(DEMO_SITE_ID)
     if site is None:
@@ -88,6 +92,7 @@ def seed_aviopec(db: Session) -> None:
     users = _ensure_users(org_repo, password_hash, now)
     _ensure_profiles(db, users, now)
     _ensure_personnel(personnel, now)
+    _link_profiles_to_personnel(db)
     db.commit()
     operator_store.hydrate_from_db(db)
 
@@ -374,3 +379,25 @@ def _ensure_personnel(personnel: PersonnelRepository, now: datetime) -> None:
                     created_at=now,
                 )
             )
+
+
+def _link_profiles_to_personnel(db: Session) -> None:
+    from sqlalchemy import select
+
+    from .models import AviopecProfile
+
+    mapping = {
+        "aviopec-tech": "pers-avp-tech",
+        "aviopec-inspector": "pers-avp-insp",
+        "aviopec-supervisor": "pers-avp-sup",
+    }
+    for username, emp_id in mapping.items():
+        profile = db.scalar(
+            select(AviopecProfile).where(
+                AviopecProfile.organization_id == DEMO_ORG_ID,
+                AviopecProfile.username == username,
+            )
+        )
+        if profile is not None and not profile.personnel_employee_id:
+            profile.personnel_employee_id = emp_id
+

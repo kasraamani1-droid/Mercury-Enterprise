@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..security.runtime_authz import require_allowed
+from .authz import AviopecAuthz
+from .constants import PERM_FINDING_READ, PERM_FINDING_VIEW
 from .schemas import (
     AiAssistRequest,
     AttachmentCreate,
@@ -38,7 +39,7 @@ def _session(request: Request) -> dict[str, datetime | str]:
 
 def require_ops_read(request: Request, db: Session = Depends(get_db)) -> dict[str, datetime | str]:
     session = _session(request)
-    require_allowed(db, session, ("finding.read",), detail="Insufficient permissions")
+    AviopecAuthz(db).require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
     return session
 
 
@@ -177,6 +178,15 @@ def start_work(
     return _svc(db).start_work(work_item_id, payload or WorkItemStartRequest(), session)
 
 
+@router.get("/api/v1/work-items/{work_item_id}")
+def get_work_item(
+    work_item_id: str,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).get_work_item(work_item_id, session)
+
+
 @router.post("/api/v1/work-items/{work_item_id}/complete")
 def complete_work(
     work_item_id: str,
@@ -217,6 +227,15 @@ def add_maintenance_action(
     return _svc(db).add_action(work_item_id, payload, session)
 
 
+@router.get("/api/v1/maintenance-actions/{action_id}")
+def get_maintenance_action(
+    action_id: str,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).get_action(action_id, session)
+
+
 @router.post("/api/v1/references", status_code=201)
 def add_reference(
     payload: TechnicalReferenceCreate,
@@ -226,6 +245,15 @@ def add_reference(
     return _svc(db).add_reference(payload, session)
 
 
+@router.get("/api/v1/references/{reference_id}")
+def get_reference(
+    reference_id: str,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).get_reference(reference_id, session)
+
+
 @router.post("/api/v1/attachments", status_code=201)
 def add_attachment(
     payload: AttachmentCreate,
@@ -233,6 +261,24 @@ def add_attachment(
     db: Session = Depends(get_db),
 ):
     return _svc(db).add_attachment(payload, session)
+
+
+@router.get("/api/v1/attachments/{attachment_id}")
+def get_attachment(
+    attachment_id: str,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).get_attachment(attachment_id, session)
+
+
+@router.get("/api/v1/signatures/{signature_id}")
+def get_signature(
+    signature_id: str,
+    session: dict[str, Any] = Depends(require_ops_read),
+    db: Session = Depends(get_db),
+):
+    return _svc(db).get_signature(signature_id, session)
 
 
 @router.get("/api/v1/inspections")
@@ -295,13 +341,17 @@ def get_record(
     return _svc(db).get_record(record_id, session)
 
 
+@router.get("/api/v1/ops/events")
 @router.get("/api/v1/events")
 def list_events(
     aircraft_id: str | None = None,
     finding_id: str | None = None,
     event_type: str | None = None,
     category: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
     limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
@@ -311,7 +361,10 @@ def list_events(
         finding_id=finding_id,
         event_type=event_type,
         category=category,
+        since=since,
+        until=until,
         limit=limit,
+        offset=offset,
     )
 
 
@@ -319,7 +372,21 @@ def list_events(
 def aircraft_timeline(
     aircraft_id: str,
     category: str | None = None,
+    event_type: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
-    return _svc(db).aircraft_timeline(aircraft_id, session, category=category)
+    return _svc(db).aircraft_timeline(
+        aircraft_id,
+        session,
+        category=category,
+        event_type=event_type,
+        since=since,
+        until=until,
+        limit=limit,
+        offset=offset,
+    )

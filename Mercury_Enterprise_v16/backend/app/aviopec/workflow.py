@@ -39,6 +39,8 @@ EVENT_FINDING_STATUS_CHANGED = "FINDING_STATUS_CHANGED"
 EVENT_FINDING_ASSIGNED = "FINDING_ASSIGNED"
 EVENT_FINDING_CLOSED = "FINDING_CLOSED"
 EVENT_FINDING_CANCELLED = "FINDING_CANCELLED"
+EVENT_REWORK_STARTED = "REWORK_STARTED"
+EVENT_REWORK_COMPLETED = "REWORK_COMPLETED"
 
 
 class IllegalFindingTransition(ValueError):
@@ -91,6 +93,10 @@ def transition_finding_status(
     event_type = EVENT_FINDING_STATUS_CHANGED
     if to_status == ASSIGNED and from_status == OPEN:
         event_type = EVENT_FINDING_ASSIGNED
+    elif to_status == REWORK:
+        event_type = EVENT_REWORK_STARTED
+    elif from_status == REWORK and to_status == AWAITING_INSPECTION:
+        event_type = EVENT_REWORK_COMPLETED
     elif to_status == CLOSED:
         event_type = EVENT_FINDING_CLOSED
     elif to_status == CANCELLED:

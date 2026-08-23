@@ -44,13 +44,16 @@ class FindingsRepository:
         self.db.refresh(obj)
 
     # --- numbering / profiles ---
-    def get_numbering(self, organization_id: str, entity_type: str = "finding") -> AviopecNumberingRule | None:
-        return self.db.scalar(
-            select(AviopecNumberingRule).where(
-                AviopecNumberingRule.organization_id == organization_id,
-                AviopecNumberingRule.entity_type == entity_type,
-            )
+    def get_numbering(
+        self, organization_id: str, entity_type: str = "finding", *, for_update: bool = False
+    ) -> AviopecNumberingRule | None:
+        stmt = select(AviopecNumberingRule).where(
+            AviopecNumberingRule.organization_id == organization_id,
+            AviopecNumberingRule.entity_type == entity_type,
         )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return self.db.scalar(stmt)
 
     def get_profile(self, organization_id: str, username: str) -> AviopecProfile | None:
         return self.db.scalar(
@@ -178,6 +181,15 @@ class FindingsRepository:
         )
 
     # --- actions / refs / attachments ---
+    def get_action(self, action_id: str) -> MaintenanceAction | None:
+        return self.db.get(MaintenanceAction, action_id)
+
+    def get_reference(self, reference_id: str) -> TechnicalReference | None:
+        return self.db.get(TechnicalReference, reference_id)
+
+    def get_attachment(self, attachment_id: str) -> OpsAttachment | None:
+        return self.db.get(OpsAttachment, attachment_id)
+
     def list_actions(self, *, organization_id: str, work_item_id: str | None = None, finding_id: str | None = None) -> list[MaintenanceAction]:
         stmt = select(MaintenanceAction).where(MaintenanceAction.organization_id == organization_id)
         if work_item_id:
@@ -293,9 +305,13 @@ class FindingsRepository:
         entity_id: str | None = None,
         event_type: str | None = None,
         category: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
         limit: int | None = 200,
         offset: int | None = 0,
     ) -> list[OperationalEvent]:
+        from .constants import EVENT_TYPE_ALIASES
+
         lim, off = clamp_page(limit, offset)
         stmt = select(OperationalEvent).where(OperationalEvent.organization_id == organization_id)
         if aircraft_id:
@@ -307,9 +323,14 @@ class FindingsRepository:
         if entity_id:
             stmt = stmt.where(OperationalEvent.entity_id == entity_id)
         if event_type:
-            stmt = stmt.where(OperationalEvent.event_type == event_type)
+            aliases = EVENT_TYPE_ALIASES.get(event_type, (event_type,))
+            stmt = stmt.where(OperationalEvent.event_type.in_(aliases))
         if category and category.lower() != "all":
             stmt = stmt.where(OperationalEvent.category == category.lower())
+        if since is not None:
+            stmt = stmt.where(OperationalEvent.occurred_at >= since)
+        if until is not None:
+            stmt = stmt.where(OperationalEvent.occurred_at <= until)
         return list(
             self.db.scalars(stmt.order_by(OperationalEvent.occurred_at.asc()).offset(off).limit(lim)).all()
         )

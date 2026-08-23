@@ -352,3 +352,71 @@ def ensure_schema() -> None:
             ):
                 if col not in ac_columns:
                     connection.execute(text(stmt))
+
+        org_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(organizations)")).fetchall()}
+        if org_columns and "independent_inspection_required" not in org_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE organizations ADD COLUMN independent_inspection_required "
+                    "VARCHAR(10) NOT NULL DEFAULT 'true'"
+                )
+            )
+
+        numbering_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(aviopec_numbering_rules)")).fetchall()
+        }
+        if numbering_columns:
+            if "sequence_length" not in numbering_columns:
+                connection.execute(
+                    text("ALTER TABLE aviopec_numbering_rules ADD COLUMN sequence_length INTEGER NOT NULL DEFAULT 6")
+                )
+            if "include_facility" not in numbering_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE aviopec_numbering_rules ADD COLUMN include_facility "
+                        "VARCHAR(10) NOT NULL DEFAULT 'false'"
+                    )
+                )
+            if "facility_token" not in numbering_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE aviopec_numbering_rules ADD COLUMN facility_token "
+                        "VARCHAR(20) NOT NULL DEFAULT ''"
+                    )
+                )
+
+        sig_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(ops_signatures)")).fetchall()}
+        if sig_columns and "authorization_snapshot" not in sig_columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE ops_signatures ADD COLUMN authorization_snapshot VARCHAR(400) NOT NULL DEFAULT ''"
+                )
+            )
+
+        ops_tables = {
+            row[0]
+            for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type='table'")).fetchall()
+        }
+        if "ops_events" in ops_tables:
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_ops_events_org_aircraft_time "
+                    "ON ops_events (organization_id, aircraft_id, occurred_at)"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_ops_events_org_type_time "
+                    "ON ops_events (organization_id, event_type, occurred_at)"
+                )
+            )
+        if "ops_findings" in ops_tables:
+            connection.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_ops_findings_org_status ON ops_findings (organization_id, status)")
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_ops_findings_org_aircraft "
+                    "ON ops_findings (organization_id, aircraft_id)"
+                )
+            )

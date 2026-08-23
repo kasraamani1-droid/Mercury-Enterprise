@@ -8,8 +8,12 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..platform.permission_service import PermissionService
-from .constants import ALL_OPS_PERMISSIONS, ROLE_PERMISSIONS, SESSION_ROLE_OPS_PERMS
+from .constants import ALL_OPS_PERMISSIONS, PERMISSION_ALIASES, ROLE_PERMISSIONS, SESSION_ROLE_OPS_PERMS
 from .repository import FindingsRepository
+
+
+def permission_candidates(permission: str) -> tuple[str, ...]:
+    return PERMISSION_ALIASES.get(permission, (permission,))
 
 
 class AviopecAuthz:
@@ -37,9 +41,14 @@ class AviopecAuthz:
             granted = granted & overlay if overlay else overlay
             if (profile.aviopec_role or "").lower() == "administrator":
                 granted = set(ALL_OPS_PERMISSIONS)
-        return granted
+        expanded: set[str] = set()
+        for perm in granted:
+            expanded.update(permission_candidates(perm))
+            expanded.add(perm)
+        return expanded
 
     def allows(self, session: dict[str, Any], permission: str) -> bool:
+        candidates = permission_candidates(permission)
         if str(session.get("role") or "") == "Administrator":
             return True
         profile = self.profile_for(session)
@@ -48,19 +57,22 @@ class AviopecAuthz:
             if role_key == "administrator":
                 return True
             overlay = set(ROLE_PERMISSIONS.get(role_key, set()))
+            expanded_overlay: set[str] = set()
+            for perm in overlay:
+                expanded_overlay.update(permission_candidates(perm))
+                expanded_overlay.add(perm)
             # Profile is deny-closed: session-role grants must not punch through.
-            if permission not in overlay:
+            if not any(candidate in expanded_overlay for candidate in candidates):
                 return False
-        if permission in self.granted(session):
+        granted = self.granted(session)
+        if any(candidate in granted for candidate in candidates):
             return True
-        # Temporary / custom-role grants only. Do not re-apply the session-role
-        # matrix here — that would undo the aviation-role overlay.
         extras = self.platform.effective_permissions(
             username=str(session.get("operator") or ""),
             role=str(session.get("role") or ""),
             organization_id=str(session.get("organization_id") or ""),
         )
-        return permission in extras or "*" in extras
+        return any(candidate in extras for candidate in candidates) or "*" in extras
 
     def require(self, session: dict[str, Any], permission: str, *, detail: str | None = None) -> None:
         if not self.allows(session, permission):

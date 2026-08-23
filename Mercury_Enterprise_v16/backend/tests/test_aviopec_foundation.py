@@ -272,9 +272,11 @@ def test_finding_state_machine_enforces_official_transitions():
 
     rework = transition_finding_status(REJECTED, REWORK)
     assert rework.to_status == REWORK
+    assert rework.event_type == "REWORK_STARTED"
 
     waiting2 = transition_finding_status(REWORK, AWAITING_INSPECTION)
     assert waiting2.to_status == AWAITING_INSPECTION
+    assert waiting2.event_type == "REWORK_COMPLETED"
 
     try:
         transition_finding_status(AWAITING_INSPECTION, CLOSED, inspection_accepted=False)

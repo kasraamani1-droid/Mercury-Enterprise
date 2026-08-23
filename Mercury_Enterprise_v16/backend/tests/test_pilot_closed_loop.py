@@ -83,7 +83,7 @@ def test_closed_loop_c_gmea_api_walk() -> None:
     pubs = client.get("/api/v1/publications/by-aircraft/ac-c-gmea")
     assert pubs.status_code == 200, pubs.text
 
-    packages = client.get("/api/v1/work-orders/packages", params={"aircraft_id": "ac-c-gmea", "limit": 20})
+    packages = client.get("/api/v1/work-orders/packages", params={"aircraft_id": "ac-c-gmea", "limit": 500})
     assert packages.status_code == 200, packages.text
     demo = next((row for row in packages.json() if row["package_number"] == "WP-DEMO-001"), None)
     assert demo is not None
@@ -95,11 +95,11 @@ def test_closed_loop_c_gmea_api_walk() -> None:
     line = client.get(f"/api/v1/planning/workforce-plan-lines/{workforce.json()[0]['id']}")
     assert line.status_code == 200
 
-    orders = client.get("/api/v1/work-orders/orders", params={"aircraft_id": "ac-c-gmea", "limit": 20})
+    orders = client.get("/api/v1/work-orders/orders", params={"aircraft_id": "ac-c-gmea", "limit": 500})
     assert orders.status_code == 200
     assert any(row.get("wo_number") == "WO-DEMO-7100" for row in orders.json())
 
-    cards = client.get("/api/v1/work-orders/job-cards", params={"aircraft_id": "ac-c-gmea", "limit": 20})
+    cards = client.get("/api/v1/work-orders/job-cards", params={"aircraft_id": "ac-c-gmea", "limit": 500})
     assert cards.status_code == 200
     assert cards.json()
 

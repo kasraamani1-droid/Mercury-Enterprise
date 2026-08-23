@@ -272,6 +272,8 @@ def test_alpha_acceptance_rework_closure_timeline_and_tenant_isolation():
         "ATTACHMENT_ADDED",
         "TECHNICIAN_SIGNED",
         "INSPECTION_REJECTED",
+        "REWORK_STARTED",
+        "REWORK_COMPLETED",
         "INSPECTION_ACCEPTED",
         "FINDING_CLOSED",
         "TECHNICAL_RECORD_CREATED",
@@ -282,7 +284,7 @@ def test_alpha_acceptance_rework_closure_timeline_and_tenant_isolation():
     assert "aviopec-inspector" in actors
     assert "aviopec-supervisor" in actors
 
-    audit = client.get("/api/v1/events", params={"finding_id": finding_id})
+    audit = client.get("/api/v1/ops/events", params={"finding_id": finding_id})
     assert audit.status_code == 200
     assert len(audit.json()) >= 10
 

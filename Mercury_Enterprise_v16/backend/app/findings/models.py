@@ -27,6 +27,9 @@ class AviopecNumberingRule(Base):
     prefix: Mapped[str] = mapped_column(String(20), default="AVP")
     pattern: Mapped[str] = mapped_column(String(80), default="{prefix}-{type}-{year}-{seq:06d}")
     sequence: Mapped[int] = mapped_column(Integer, default=0)
+    sequence_length: Mapped[int] = mapped_column(Integer, default=6)
+    include_facility: Mapped[str] = mapped_column(String(10), default="false")
+    facility_token: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
@@ -259,6 +262,7 @@ class OpsSignature(Base):
     inspection_cycle_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     record_revision: Mapped[int] = mapped_column(Integer, default=1)
     signature_hash: Mapped[str] = mapped_column(String(64), default="")
+    authorization_snapshot: Mapped[str] = mapped_column(String(400), default="")
     signed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
 
     __table_args__ = (Index("ix_ops_signatures_target", "organization_id", "purpose", "work_item_id"),)

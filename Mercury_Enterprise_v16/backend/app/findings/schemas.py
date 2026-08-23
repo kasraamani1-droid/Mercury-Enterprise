@@ -236,6 +236,7 @@ class SignatureOut(BaseModel):
     inspection_cycle_id: str | None
     record_revision: int
     signature_hash: str
+    authorization_snapshot: str = ""
     signed_at: datetime | None
 
 
@@ -272,6 +273,7 @@ class OperationalEventOut(BaseModel):
     id: str
     organization_id: str
     facility_id: str
+    actor_user_id: str = ""
     actor_username: str
     event_type: str
     entity_type: str
@@ -285,6 +287,7 @@ class OperationalEventOut(BaseModel):
     metadata_json: str
     source: str
     summary: str
+    label: str = ""
 
 
 class TechnicalRecordOut(BaseModel):

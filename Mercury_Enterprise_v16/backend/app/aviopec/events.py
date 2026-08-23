@@ -1,4 +1,8 @@
-"""Append-only AVIOPEC event recorder. Dual-writes Mercury audit_events."""
+"""Append-only AVIOPEC event recorder.
+
+Canonical operational store is ``ops_events``. This overlay table remains for
+``/api/v1/aviopec/events`` compatibility and dual-writes into ``ops_events``.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..audit import record_audit
+from ..models import uid
 from ..org.service import OrganizationService
 from .models import AviopecEvent
 from .repository import AviopecEventRepository
@@ -37,6 +42,9 @@ class AviopecEventRecorder:
         metadata: dict[str, Any] | None = None,
         source: str = "api",
         site_id: str = "",
+        aircraft_id: str | None = None,
+        finding_id: str | None = None,
+        summary: str = "",
     ) -> AviopecEvent:
         actor_user_id = None
         username = (actor_username or "").strip()
@@ -44,7 +52,7 @@ class AviopecEventRecorder:
             user = self.org.repo.get_user_by_username(username)
             if user is not None:
                 actor_user_id = user.id
-        payload = metadata or {}
+        payload = dict(metadata or {})
         event = AviopecEvent(
             organization_id=organization_id,
             facility_id=facility_id,
@@ -72,4 +80,57 @@ class AviopecEventRecorder:
             origin="operator" if username else "system",
             details=json.dumps(payload, default=str)[:2000],
         )
+        self._dual_write_ops_event(
+            organization_id=organization_id,
+            facility_id=facility_id or "",
+            actor_user_id=actor_user_id or username,
+            actor_username=username,
+            event_type=event_type,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            aircraft_id=aircraft_id or payload.get("aircraft_id") or (entity_id if entity_type == "aircraft" else None),
+            finding_id=finding_id or payload.get("finding_id"),
+            metadata=payload,
+            source=source,
+            summary=summary,
+        )
         return event
+
+    def _dual_write_ops_event(
+        self,
+        *,
+        organization_id: str,
+        facility_id: str,
+        actor_user_id: str,
+        actor_username: str,
+        event_type: str,
+        entity_type: str,
+        entity_id: str,
+        aircraft_id: str | None,
+        finding_id: str | None,
+        metadata: dict[str, Any],
+        source: str,
+        summary: str,
+    ) -> None:
+        from ..findings.constants import EVENT_LABELS, TIMELINE_CATEGORIES
+        from ..findings.models import OperationalEvent
+
+        label = summary or EVENT_LABELS.get(event_type, event_type)
+        row = OperationalEvent(
+            id=uid(),
+            organization_id=organization_id,
+            facility_id=facility_id or "",
+            actor_user_id=str(actor_user_id or ""),
+            actor_username=actor_username,
+            event_type=event_type,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            aircraft_id=aircraft_id,
+            finding_id=finding_id,
+            category=TIMELINE_CATEGORIES.get(event_type, "maintenance"),
+            occurred_at=_utcnow(),
+            metadata_json=json.dumps(metadata, default=str),
+            source=source,
+            summary=label[:400],
+        )
+        self.db.add(row)

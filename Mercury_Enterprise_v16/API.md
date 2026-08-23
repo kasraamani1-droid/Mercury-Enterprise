@@ -53,16 +53,21 @@ Cross-tenant get-by-id returns **404**. Querying another `organization_id` retur
 | POST | `/work-items/{id}/complete` | IN_PROGRESS → COMPLETED |
 | POST | `/work-items/{id}/block` | Requires reason |
 | POST | `/work-items/{id}/sign` | `confirm: true`; immutable |
+| GET | `/work-items/{id}` | Tenant-scoped |
 | POST | `/work-items/{id}/maintenance-actions` | Structured action |
+| GET | `/maintenance-actions/{id}` | Tenant-scoped |
 | POST | `/references` | Link to finding or work item |
+| GET | `/references/{id}` | Tenant-scoped |
 | POST | `/attachments` | Metadata (path/URL) |
+| GET | `/attachments/{id}` | Tenant-scoped |
+| GET | `/signatures/{id}` | Tenant-scoped; no PATCH |
 | GET | `/inspections` | Filter by status / finding |
 | GET | `/inspections/{id}` | Includes finding detail |
-| POST | `/inspections/{id}/accept` | `confirm: true` |
+| POST | `/inspections/{id}/accept` | `confirm: true`; eligibility |
 | POST | `/inspections/{id}/reject` | `confirm` + `rejection_reason` |
 | GET | `/technical-records` | Closure snapshots |
-| GET | `/events` | Ops events (not Mercury `/audit`) |
-| GET | `/aircraft/{id}/timeline` | Projection of `ops_events` |
+| GET | `/ops/events` | Canonical `ops_events` (`event_type`, `since`, `until`, `limit`, `offset`). Prefer this over `/events`, which collides with the connectors event bus. |
+| GET | `/aircraft/{id}/timeline` | Projection of `ops_events` (`event_type`, `since`, `until`, `limit`, `offset`) |
 
 Errors: 400 validation, 401 unauthenticated, 403 permission, 404 unknown or other-tenant, 409 illegal lifecycle / immutable record.
 

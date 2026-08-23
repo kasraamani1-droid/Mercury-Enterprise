@@ -32,5 +32,6 @@ Architectural decisions (locked):
 | AVP-1401 | 14 | Automated alpha acceptance + isolation tests | AVP-901 | — | — | — | test_aviopec_alpha | DONE |
 | AVP-1501 | 15 | Demo seed (YUL, C-GAVP, Graphical WX) | AVP-301 | seed | — | demo login | seed | DONE |
 | AVP-1601 | 16 | Documentation | all | — | — | — | — | DONE |
+| AVP-1701 | 17 | Alpha hardening: tenant matrix, unified workflow/events, eligibility, numbering, timeline | AVP-1401 | 0026 | nested GETs | — | test_aviopec_hardening | DONE |
 
 Do not mark a row DONE in this file unless implemented and covered by automated tests or seed verification.

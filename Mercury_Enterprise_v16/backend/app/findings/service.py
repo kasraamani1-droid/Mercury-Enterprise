@@ -10,6 +10,8 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..aviopec.eligibility import PersonnelEligibility, independent_inspection_required
+from ..aviopec.workflow import IllegalFindingTransition, transition_finding_status
 from ..fleet.repository import FleetRepository
 from ..models import uid
 from ..org.service import OrganizationService
@@ -20,35 +22,41 @@ from .constants import (
     EVENT_ATTACHMENT_ADDED,
     EVENT_CORRECTIVE_ACTION_ADDED,
     EVENT_FINDING_ASSIGNED,
-    EVENT_FINDING_CANCELLED,
-    EVENT_FINDING_CLOSED,
     EVENT_FINDING_CREATED,
-    EVENT_FINDING_STATUS_CHANGED,
+    EVENT_FINDING_REASSIGNED,
     EVENT_FINDING_UPDATED,
     EVENT_INSPECTION_ACCEPTED,
     EVENT_INSPECTION_REJECTED,
     EVENT_INSPECTION_SUBMITTED,
+    EVENT_LABELS,
     EVENT_MAINTENANCE_ACTION_ADDED,
     EVENT_REFERENCE_ADDED,
     EVENT_TECHNICAL_RECORD_CREATED,
     EVENT_TECHNICIAN_SIGNED,
     EVENT_WORK_BLOCKED,
     EVENT_WORK_COMPLETED,
+    EVENT_WORK_ITEM_CREATED,
     EVENT_WORK_STARTED,
     FINDING_SOURCES,
     IMPACTS,
     INSPECT_ACCEPT_STATEMENT,
+    PERM_ATTACHMENT_ADD,
     PERM_FINDING_ASSIGN,
     PERM_FINDING_CLOSE,
     PERM_FINDING_CREATE,
     PERM_FINDING_EDIT,
     PERM_FINDING_PRIORITY,
     PERM_FINDING_READ,
+    PERM_FINDING_VIEW,
     PERM_INSPECTION_ACCEPT,
     PERM_INSPECTION_READ,
     PERM_INSPECTION_REJECT,
+    PERM_INSPECTION_VIEW,
     PERM_RECORD_VIEW,
+    PERM_REFERENCE_ADD,
     PERM_TIMELINE_VIEW,
+    PERM_WORK_COMPLETE,
+    PERM_WORK_CREATE,
     PERM_WORK_EDIT,
     PERM_WORK_PERFORM,
     PERM_WORK_SIGN,
@@ -100,8 +108,9 @@ from .schemas import (
     WorkItemCreate,
     WorkItemOut,
     WorkItemSignRequest,
+    WorkItemStartRequest,
 )
-from .workflow import assert_finding_transition, assert_work_transition
+from .workflow import assert_work_transition
 
 
 def _utcnow() -> datetime:
@@ -123,6 +132,7 @@ class FindingsService:
         self.authz = AviopecAuthz(db)
         self.events = EventRecorder(db)
         self.numbers = NumberingService(db)
+        self.eligibility = PersonnelEligibility(db)
 
     def _org_id(self, session: dict[str, Any]) -> str:
         org_id = str(session.get("organization_id") or "")
@@ -293,6 +303,7 @@ class FindingsService:
             inspection_cycle_id=row.inspection_cycle_id,
             record_revision=int(row.record_revision or 1),
             signature_hash=row.signature_hash,
+            authorization_snapshot=getattr(row, "authorization_snapshot", "") or "",
             signed_at=row.signed_at,
         )
 
@@ -319,12 +330,14 @@ class FindingsService:
         )
 
     def event_out(self, row) -> OperationalEventOut:
+        event_type = row.event_type
         return OperationalEventOut(
             id=row.id,
             organization_id=row.organization_id,
             facility_id=row.facility_id,
+            actor_user_id=row.actor_user_id or "",
             actor_username=row.actor_username,
-            event_type=row.event_type,
+            event_type=event_type,
             entity_type=row.entity_type,
             entity_id=row.entity_id,
             aircraft_id=row.aircraft_id,
@@ -336,6 +349,7 @@ class FindingsService:
             metadata_json=row.metadata_json or "{}",
             source=row.source,
             summary=row.summary or "",
+            label=EVENT_LABELS.get(event_type, row.summary or event_type),
         )
 
     def record_out(self, row: TechnicalRecord) -> TechnicalRecordOut:
@@ -370,21 +384,61 @@ class FindingsService:
             raise HTTPException(status_code=404, detail="Work item not found")
         return row
 
-    def _transition_finding(self, finding: Finding, target: str, session: dict[str, Any], *, reason: str = "", skip_matrix: bool = False) -> None:
+    def _get_scoped_action(self, action_id: str, session: dict[str, Any]) -> MaintenanceAction:
+        org_id = self._org_id(session)
+        row = self.repo.get_action(action_id)
+        if row is None or row.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Maintenance action not found")
+        return row
+
+    def _get_scoped_reference(self, reference_id: str, session: dict[str, Any]) -> TechnicalReference:
+        org_id = self._org_id(session)
+        row = self.repo.get_reference(reference_id)
+        if row is None or row.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Technical reference not found")
+        return row
+
+    def _get_scoped_attachment(self, attachment_id: str, session: dict[str, Any]) -> OpsAttachment:
+        org_id = self._org_id(session)
+        row = self.repo.get_attachment(attachment_id)
+        if row is None or row.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        return row
+
+    def _get_scoped_signature(self, signature_id: str, session: dict[str, Any]) -> OpsSignature:
+        org_id = self._org_id(session)
+        row = self.repo.get_signature(signature_id)
+        if row is None or row.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Signature not found")
+        return row
+
+    def _transition_finding(
+        self,
+        finding: Finding,
+        target: str,
+        session: dict[str, Any],
+        *,
+        reason: str = "",
+        inspection_accepted: bool = False,
+    ) -> None:
         current = finding.status
         if current == target:
             return
-        if not skip_matrix:
-            assert_finding_transition(current, target)
-        finding.status = target
+        try:
+            result = transition_finding_status(
+                current, target, inspection_accepted=inspection_accepted
+            )
+        except IllegalFindingTransition as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finding.status = result.to_status
         finding.updated_at = _utcnow()
         finding.version = int(finding.version or 1) + 1
         self.repo.add(
             FindingTransition(
                 organization_id=finding.organization_id,
                 finding_id=finding.id,
-                from_status=current,
-                to_status=target,
+                from_status=result.from_status,
+                to_status=result.to_status,
                 actor_username=str(session.get("operator") or ""),
                 reason=reason,
                 occurred_at=_utcnow(),
@@ -392,15 +446,15 @@ class FindingsService:
         )
         self.events.emit(
             session=session,
-            event_type=EVENT_FINDING_STATUS_CHANGED,
+            event_type=result.event_type,
             entity_type="finding",
             entity_id=finding.id,
             finding_id=finding.id,
             aircraft_id=finding.aircraft_id,
-            summary=f"Finding {finding.finding_number} {current} → {target}",
-            before={"status": current},
-            after={"status": target},
-            metadata={"reason": reason},
+            summary=f"Finding {finding.finding_number} {result.from_status} → {result.to_status}",
+            before={"status": result.from_status},
+            after={"status": result.to_status},
+            metadata={"reason": reason, "workflow": result.event_type},
         )
 
     def _maybe_aircraft_status(self, finding: Finding, session: dict[str, Any], *, status_code: str, summary: str) -> None:
@@ -464,7 +518,7 @@ class FindingsService:
         )
 
     def list_findings(self, session: dict[str, Any], **filters: Any) -> list[FindingOut]:
-        self.authz.require(session, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
         org_id = self._org_id(session)
         rows = self.repo.list_findings(organization_id=org_id, **filters)
         return [self.finding_out(r) for r in rows]
@@ -493,79 +547,96 @@ class FindingsService:
             raise HTTPException(status_code=400, detail="Invalid severity")
         if impact not in IMPACTS:
             raise HTTPException(status_code=400, detail="Invalid operational impact")
-        number = self.numbers.next_finding_number(org_id, type_code=self._type_code(aircraft.id))
-        now = _utcnow()
-        finding = Finding(
-            organization_id=org_id,
-            facility_id=facility_id,
-            aircraft_id=aircraft.id,
-            finding_number=number,
-            title=payload.title.strip(),
-            description=payload.description or "",
-            ata_chapter=(payload.ata_chapter or "").strip(),
-            aircraft_zone=(payload.aircraft_zone or "").strip(),
-            discovered_by=str(session.get("operator") or ""),
-            discovered_at=now,
-            source=source,
-            priority=priority,
-            severity=severity,
-            operational_impact=impact,
-            status="OPEN",
-            assigned_team=payload.assigned_team or "",
-            due_date=payload.due_date,
-            created_at=now,
-            updated_at=now,
-        )
-        self.repo.add(finding)
-        self.repo.flush()
-        work = WorkItem(
-            organization_id=org_id,
-            finding_id=finding.id,
-            sequence_number=1,
-            title=payload.title.strip(),
-            instructions=payload.description or "",
-            status="OPEN",
-            created_at=now,
-            updated_at=now,
-        )
-        self.repo.add(work)
-        self.repo.add(
-            FindingTransition(
-                organization_id=org_id,
-                finding_id=finding.id,
-                from_status="",
-                to_status="OPEN",
-                actor_username=str(session.get("operator") or ""),
-                reason="created",
-                occurred_at=now,
-            )
-        )
-        self.events.emit(
-            session=session,
-            event_type=EVENT_FINDING_CREATED,
-            entity_type="finding",
-            entity_id=finding.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Finding {number} opened — {finding.title}",
-            after={"status": "OPEN", "finding_number": number},
-        )
-        if impact == "AOG":
-            self._maybe_aircraft_status(finding, session, status_code="aog", summary="Aircraft AOG from finding")
-        elif impact in {"GROUNDING", "OPERATIONAL_LIMIT"}:
-            self._maybe_aircraft_status(
-                finding, session, status_code="in_maintenance", summary="Aircraft in maintenance from finding"
-            )
-        try:
-            self.repo.commit()
-        except IntegrityError:
-            self.repo.rollback()
-            raise HTTPException(status_code=409, detail="Finding number already exists") from None
-        self.repo.refresh(finding)
-        return self.finding_out(finding)
+        last_error: IntegrityError | None = None
+        for _attempt in range(8):
+            try:
+                number = self.numbers.next_finding_number(
+                    org_id,
+                    type_code=self._type_code(aircraft.id),
+                    facility_token=site.code if site is not None else "",
+                )
+                now = _utcnow()
+                finding = Finding(
+                    organization_id=org_id,
+                    facility_id=facility_id,
+                    aircraft_id=aircraft.id,
+                    finding_number=number,
+                    title=payload.title.strip(),
+                    description=payload.description or "",
+                    ata_chapter=(payload.ata_chapter or "").strip(),
+                    aircraft_zone=(payload.aircraft_zone or "").strip(),
+                    discovered_by=str(session.get("operator") or ""),
+                    discovered_at=now,
+                    source=source,
+                    priority=priority,
+                    severity=severity,
+                    operational_impact=impact,
+                    status="OPEN",
+                    assigned_team=payload.assigned_team or "",
+                    due_date=payload.due_date,
+                    created_at=now,
+                    updated_at=now,
+                )
+                self.repo.add(finding)
+                self.repo.flush()
+                work = WorkItem(
+                    organization_id=org_id,
+                    finding_id=finding.id,
+                    sequence_number=1,
+                    title=payload.title.strip(),
+                    instructions=payload.description or "",
+                    status="OPEN",
+                    created_at=now,
+                    updated_at=now,
+                )
+                self.repo.add(work)
+                self.repo.add(
+                    FindingTransition(
+                        organization_id=org_id,
+                        finding_id=finding.id,
+                        from_status="",
+                        to_status="OPEN",
+                        actor_username=str(session.get("operator") or ""),
+                        reason="created",
+                        occurred_at=now,
+                    )
+                )
+                self.repo.flush()
+                self.events.emit(
+                    session=session,
+                    event_type=EVENT_FINDING_CREATED,
+                    entity_type="finding",
+                    entity_id=finding.id,
+                    finding_id=finding.id,
+                    aircraft_id=finding.aircraft_id,
+                    summary=f"Finding {number} opened — {finding.title}",
+                    after={"status": "OPEN", "finding_number": number},
+                )
+                self.events.emit(
+                    session=session,
+                    event_type=EVENT_WORK_ITEM_CREATED,
+                    entity_type="work_item",
+                    entity_id=work.id,
+                    finding_id=finding.id,
+                    aircraft_id=finding.aircraft_id,
+                    summary=f"Work item created for {number}",
+                )
+                if impact == "AOG":
+                    self._maybe_aircraft_status(finding, session, status_code="aog", summary="Aircraft AOG from finding")
+                elif impact in {"GROUNDING", "OPERATIONAL_LIMIT"}:
+                    self._maybe_aircraft_status(
+                        finding, session, status_code="in_maintenance", summary="Aircraft in maintenance from finding"
+                    )
+                self.repo.commit()
+                self.repo.refresh(finding)
+                return self.finding_out(finding)
+            except IntegrityError as exc:
+                last_error = exc
+                self.repo.rollback()
+        raise HTTPException(status_code=409, detail="Finding number already exists") from last_error
 
     def get_finding(self, finding_id: str, session: dict[str, Any]) -> FindingDetailOut:
-        self.authz.require(session, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
         finding = self._get_scoped_finding(finding_id, session)
         org_id = finding.organization_id
         items = self.repo.list_work_items(organization_id=org_id, finding_id=finding.id, limit=200)
@@ -661,9 +732,11 @@ class FindingsService:
         if finding.status not in {"OPEN", "ASSIGNED"}:
             raise HTTPException(status_code=409, detail="Finding cannot be assigned in its current status")
         user = payload.assigned_user.strip()
+        previous_assignee = finding.assigned_user
+        was_open = finding.status == "OPEN"
         finding.assigned_user = user
         finding.assigned_team = payload.assigned_team or finding.assigned_team
-        if finding.status == "OPEN":
+        if was_open:
             self._transition_finding(finding, "ASSIGNED", session, reason=f"assigned to {user}")
         items = self.repo.list_work_items(organization_id=finding.organization_id, finding_id=finding.id, limit=50)
         target_items = [i for i in items if not payload.work_item_id or i.id == payload.work_item_id]
@@ -675,22 +748,35 @@ class FindingsService:
                 item.assigned_user = user
                 item.assigned_team = payload.assigned_team or item.assigned_team
                 item.updated_at = _utcnow()
-        self.events.emit(
-            session=session,
-            event_type=EVENT_FINDING_ASSIGNED,
-            entity_type="finding",
-            entity_id=finding.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Finding {finding.finding_number} assigned to {user}",
-            after={"assigned_user": user},
-        )
+        if not was_open and previous_assignee and previous_assignee != user:
+            self.events.emit(
+                session=session,
+                event_type=EVENT_FINDING_REASSIGNED,
+                entity_type="finding",
+                entity_id=finding.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Finding {finding.finding_number} reassigned to {user}",
+                before={"assigned_user": previous_assignee},
+                after={"assigned_user": user},
+            )
+        elif not was_open:
+            self.events.emit(
+                session=session,
+                event_type=EVENT_FINDING_ASSIGNED,
+                entity_type="finding",
+                entity_id=finding.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Finding {finding.finding_number} assigned to {user}",
+                after={"assigned_user": user},
+            )
         self.repo.commit()
         self.repo.refresh(finding)
         return self.finding_out(finding)
 
     def add_work_item(self, finding_id: str, payload: WorkItemCreate, session: dict[str, Any]) -> WorkItemOut:
-        self.authz.require(session, PERM_WORK_EDIT)
+        self.authz.require_any(session, PERM_WORK_CREATE, PERM_WORK_EDIT)
         finding = self._get_scoped_finding(finding_id, session)
         self._assert_mutable(finding)
         seq = self.repo.next_work_sequence(finding.id)
@@ -709,6 +795,16 @@ class FindingsService:
             updated_at=now,
         )
         self.repo.add(item)
+        self.repo.flush()
+        self.events.emit(
+            session=session,
+            event_type=EVENT_WORK_ITEM_CREATED,
+            entity_type="work_item",
+            entity_id=item.id,
+            finding_id=finding.id,
+            aircraft_id=finding.aircraft_id,
+            summary=f"Work item created on {finding.finding_number}",
+        )
         self.repo.commit()
         self.repo.refresh(item)
         return self.work_out(item)
@@ -758,7 +854,7 @@ class FindingsService:
         return self.work_out(item)
 
     def complete_work(self, work_item_id: str, payload: WorkItemCompleteRequest, session: dict[str, Any]) -> WorkItemOut:
-        self.authz.require(session, PERM_WORK_PERFORM)
+        self.authz.require_any(session, PERM_WORK_COMPLETE, PERM_WORK_PERFORM)
         item = self._get_scoped_work(work_item_id, session, for_update=True)
         finding = self._get_scoped_finding(item.finding_id, session)
         self._assert_mutable(finding)
@@ -851,7 +947,7 @@ class FindingsService:
         return self.action_out(action)
 
     def add_reference(self, payload: TechnicalReferenceCreate, session: dict[str, Any]) -> TechnicalReferenceOut:
-        self.authz.require_any(session, PERM_WORK_EDIT, PERM_WORK_PERFORM, PERM_FINDING_EDIT)
+        self.authz.require_any(session, PERM_REFERENCE_ADD, PERM_WORK_EDIT, PERM_WORK_PERFORM, PERM_FINDING_EDIT)
         org_id = self._org_id(session)
         ref_type = payload.reference_type.upper()
         if ref_type not in REFERENCE_TYPES:
@@ -866,6 +962,10 @@ class FindingsService:
             finding = self._get_scoped_finding(finding_id, session)
         else:
             raise HTTPException(status_code=400, detail="finding_id or work_item_id is required")
+        if payload.maintenance_action_id:
+            action = self._get_scoped_action(payload.maintenance_action_id, session)
+            if action.finding_id != finding.id:
+                raise HTTPException(status_code=404, detail="Maintenance action not found")
         self._assert_mutable(finding)
         row = TechnicalReference(
             organization_id=org_id,
@@ -900,19 +1000,25 @@ class FindingsService:
         return self.ref_out(row)
 
     def add_attachment(self, payload: AttachmentCreate, session: dict[str, Any]) -> AttachmentOut:
-        self.authz.require_any(session, PERM_WORK_PERFORM, PERM_FINDING_EDIT)
+        self.authz.require_any(session, PERM_ATTACHMENT_ADD, PERM_WORK_PERFORM, PERM_FINDING_EDIT)
         org_id = self._org_id(session)
         entity_type = payload.entity_type.strip().lower()
         if entity_type not in {"finding", "work_item", "maintenance_action", "inspection"}:
             raise HTTPException(status_code=400, detail="Invalid attachment entity_type")
+        finding: Finding | None = None
         if entity_type == "finding":
             finding = self._get_scoped_finding(payload.entity_id, session)
         elif entity_type == "work_item":
             item = self._get_scoped_work(payload.entity_id, session)
             finding = self._get_scoped_finding(item.finding_id, session)
+        elif entity_type == "maintenance_action":
+            action = self._get_scoped_action(payload.entity_id, session)
+            finding = self._get_scoped_finding(action.finding_id, session)
         else:
-            finding = None
-            # still tenant-scope via org_id on insert; actions belong to org
+            cycle = self.repo.get_inspection(payload.entity_id)
+            if cycle is None or cycle.organization_id != org_id:
+                raise HTTPException(status_code=404, detail="Inspection not found")
+            finding = self._get_scoped_finding(cycle.finding_id, session)
         if finding is not None:
             self._assert_mutable(finding)
         row = OpsAttachment(
@@ -967,6 +1073,12 @@ class FindingsService:
             raise HTTPException(status_code=409, detail="At least one technical reference is required before sign-off")
         if not (item.title or "").strip():
             raise HTTPException(status_code=409, detail="Work item title is required")
+        snapshot = self.eligibility.require_technician_signoff(
+            session,
+            organization_id=finding.organization_id,
+            facility_id=finding.facility_id,
+            role_snapshot=self._role_snapshot(session),
+        )
         revision = int(item.sign_revision or 0) + 1
         statement = (payload.statement or "").strip() or SIGN_STATEMENT
         now = _utcnow()
@@ -983,17 +1095,18 @@ class FindingsService:
         )
         signature = OpsSignature(
             organization_id=finding.organization_id,
-            user_id=str(session.get("operator") or ""),
+            user_id=snapshot.user_id or str(session.get("operator") or ""),
             username=str(session.get("operator") or ""),
-            display_name_snapshot=self._actor_name(session),
-            employee_number_snapshot=self._employee_number(session),
-            role_snapshot=self._role_snapshot(session),
+            display_name_snapshot=snapshot.display_name or self._actor_name(session),
+            employee_number_snapshot=snapshot.employee_number or self._employee_number(session),
+            role_snapshot=snapshot.role or self._role_snapshot(session),
             statement=statement,
             purpose="technician",
             work_item_id=item.id,
             finding_id=finding.id,
             record_revision=revision,
             signature_hash=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+            authorization_snapshot=snapshot.as_text(),
             signed_at=now,
         )
         self.repo.add(signature)
@@ -1043,13 +1156,13 @@ class FindingsService:
         return self.sig_out(signature)
 
     def list_inspections(self, session: dict[str, Any], **filters: Any) -> list[InspectionCycleOut]:
-        self.authz.require_any(session, PERM_INSPECTION_READ, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_INSPECTION_READ, PERM_INSPECTION_VIEW, PERM_FINDING_READ)
         org_id = self._org_id(session)
         rows = self.repo.list_inspections(organization_id=org_id, **filters)
         return [self.inspection_out(r) for r in rows]
 
     def get_inspection(self, inspection_id: str, session: dict[str, Any]) -> dict[str, Any]:
-        self.authz.require_any(session, PERM_INSPECTION_READ, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_INSPECTION_READ, PERM_INSPECTION_VIEW, PERM_FINDING_READ)
         org_id = self._org_id(session)
         row = self.repo.get_inspection(inspection_id)
         if row is None or row.organization_id != org_id:
@@ -1058,8 +1171,6 @@ class FindingsService:
         return {"inspection": self.inspection_out(row), "detail": detail}
 
     def _decide_inspection(self, inspection_id: str, payload: InspectionDecisionRequest, session: dict[str, Any], *, accept: bool) -> InspectionCycleOut:
-        perm = PERM_INSPECTION_ACCEPT if accept else PERM_INSPECTION_REJECT
-        self.authz.require(session, perm)
         if not payload.confirm:
             raise HTTPException(status_code=400, detail="Inspection decision requires confirm=true")
         if not accept and not (payload.rejection_reason or "").strip():
@@ -1068,13 +1179,30 @@ class FindingsService:
         cycle = self.repo.get_inspection(inspection_id, for_update=True)
         if cycle is None or cycle.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Inspection not found")
+        perm = PERM_INSPECTION_ACCEPT if accept else PERM_INSPECTION_REJECT
+        self.authz.require(session, perm)
         if cycle.status != "SUBMITTED":
             raise HTTPException(status_code=409, detail="Inspection cycle is not pending")
         item = self._get_scoped_work(cycle.work_item_id, session, for_update=True)
         finding = self._get_scoped_finding(cycle.finding_id, session, for_update=True)
+        if finding.status != "AWAITING_INSPECTION":
+            raise HTTPException(status_code=409, detail="Finding is not awaiting inspection")
         actor = str(session.get("operator") or "")
-        if actor and actor == (item.assigned_user or ""):
-            raise HTTPException(status_code=409, detail="Inspector cannot accept or reject their own assigned work")
+        technician_username = ""
+        if cycle.technician_signature_id:
+            tech_sig = self.repo.get_signature(cycle.technician_signature_id)
+            if tech_sig is not None and tech_sig.organization_id == org_id:
+                technician_username = tech_sig.username
+        organization = self.org.repo.get_organization(org_id)
+        snapshot = self.eligibility.require_inspector_decision(
+            session,
+            organization_id=org_id,
+            facility_id=finding.facility_id,
+            role_snapshot=self._role_snapshot(session),
+            technician_username=technician_username,
+            assigned_user=item.assigned_user,
+            independence_required=independent_inspection_required(organization),
+        )
         now = _utcnow()
         purpose = "inspector_accept" if accept else "inspector_reject"
         statement = INSPECT_ACCEPT_STATEMENT if accept else payload.rejection_reason.strip()
@@ -1089,11 +1217,11 @@ class FindingsService:
         )
         signature = OpsSignature(
             organization_id=org_id,
-            user_id=actor,
+            user_id=snapshot.user_id or actor,
             username=actor,
-            display_name_snapshot=self._actor_name(session),
-            employee_number_snapshot=self._employee_number(session),
-            role_snapshot=self._role_snapshot(session),
+            display_name_snapshot=snapshot.display_name or self._actor_name(session),
+            employee_number_snapshot=snapshot.employee_number or self._employee_number(session),
+            role_snapshot=snapshot.role or self._role_snapshot(session),
             statement=statement,
             purpose=purpose,
             work_item_id=item.id,
@@ -1101,13 +1229,14 @@ class FindingsService:
             inspection_cycle_id=cycle.id,
             record_revision=int(cycle.cycle_number or 1),
             signature_hash=hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+            authorization_snapshot=snapshot.as_text(),
             signed_at=now,
         )
         self.repo.add(signature)
         self.repo.flush()
         cycle.inspector_username = actor
-        cycle.inspector_name_snapshot = self._actor_name(session)
-        cycle.inspector_employee_number = self._employee_number(session)
+        cycle.inspector_name_snapshot = snapshot.display_name or self._actor_name(session)
+        cycle.inspector_employee_number = snapshot.employee_number or self._employee_number(session)
         cycle.inspector_signature_id = signature.id
         cycle.notes = payload.notes or ""
         cycle.decided_at = now
@@ -1146,7 +1275,7 @@ class FindingsService:
             item.updated_at = now
             if finding.status == "AWAITING_INSPECTION":
                 self._transition_finding(
-                    finding, "REJECTED", session, reason=cycle.rejection_reason, skip_matrix=True
+                    finding, "REJECTED", session, reason=cycle.rejection_reason
                 )
             self.events.emit(
                 session=session,
@@ -1181,24 +1310,14 @@ class FindingsService:
             if not accepted:
                 raise HTTPException(status_code=409, detail="An accepted inspection is required to close")
         now = _utcnow()
-        previous = finding.status
-        finding.status = "CLOSED"
+        self._transition_finding(
+            finding, "CLOSED", session, reason=statement, inspection_accepted=True
+        )
         finding.closed_at = now
         finding.closed_by = str(session.get("operator") or "")
         finding.closure_statement = statement
         finding.immutable = "true"
         finding.updated_at = now
-        self.repo.add(
-            FindingTransition(
-                organization_id=finding.organization_id,
-                finding_id=finding.id,
-                from_status=previous,
-                to_status="CLOSED",
-                actor_username=str(session.get("operator") or ""),
-                reason=statement,
-                occurred_at=now,
-            )
-        )
         snapshot = self._build_record_snapshot(finding, session, statement)
         record = TechnicalRecord(
             organization_id=finding.organization_id,
@@ -1213,17 +1332,6 @@ class FindingsService:
         )
         self.repo.add(record)
         self.repo.flush()
-        self.events.emit(
-            session=session,
-            event_type=EVENT_FINDING_CLOSED,
-            entity_type="finding",
-            entity_id=finding.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Finding {finding.finding_number} CLOSED",
-            before={"status": previous},
-            after={"status": "CLOSED"},
-        )
         self.events.emit(
             session=session,
             event_type=EVENT_TECHNICAL_RECORD_CREATED,
@@ -1253,8 +1361,16 @@ class FindingsService:
         sigs = self.repo.list_signatures(organization_id=org_id, finding_id=finding.id)
         inspections = self.repo.list_inspections(organization_id=org_id, finding_id=finding.id)
         aircraft = self.fleet.get_aircraft(finding.aircraft_id)
+        organization = self.org.repo.get_organization(finding.organization_id)
         return {
             "schema": "aviopec.technical_record.v1",
+            "immutable": True,
+            "inspection_policy": {
+                "independent_inspection_required": independent_inspection_required(organization),
+                "independence_rule": (
+                    "When enabled, the technician who performed or signed the work cannot accept or reject it."
+                ),
+            },
             "aircraft": {
                 "id": finding.aircraft_id,
                 "registration": self._registration(finding.aircraft_id),
@@ -1296,22 +1412,13 @@ class FindingsService:
         self.authz.require(session, PERM_FINDING_CLOSE)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
         self._assert_mutable(finding)
-        if finding.status not in {"OPEN", "ASSIGNED"}:
-            raise HTTPException(status_code=409, detail="Only OPEN or ASSIGNED findings can be cancelled")
+        if finding.status not in {"OPEN", "ASSIGNED", "IN_WORK", "REJECTED", "REWORK"}:
+            raise HTTPException(status_code=409, detail="Finding cannot be cancelled in its current status")
         self._transition_finding(finding, "CANCELLED", session, reason=payload.reason)
         finding.immutable = "true"
         finding.closed_at = _utcnow()
         finding.closed_by = str(session.get("operator") or "")
         finding.closure_statement = payload.reason
-        self.events.emit(
-            session=session,
-            event_type=EVENT_FINDING_CANCELLED,
-            entity_type="finding",
-            entity_id=finding.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Finding {finding.finding_number} cancelled",
-        )
         self.repo.commit()
         self.repo.refresh(finding)
         return self.finding_out(finding)
@@ -1319,6 +1426,10 @@ class FindingsService:
     def list_records(self, session: dict[str, Any], *, aircraft_id: str | None = None) -> list[TechnicalRecordOut]:
         self.authz.require(session, PERM_RECORD_VIEW)
         org_id = self._org_id(session)
+        if aircraft_id:
+            aircraft = self.fleet.get_aircraft(aircraft_id)
+            if aircraft is None or aircraft.organization_id != org_id:
+                raise HTTPException(status_code=404, detail="Aircraft not found")
         rows = self.repo.list_technical_records(organization_id=org_id, aircraft_id=aircraft_id)
         return [self.record_out(r) for r in rows]
 
@@ -1331,22 +1442,67 @@ class FindingsService:
         return self.record_out(row)
 
     def list_events(self, session: dict[str, Any], **filters: Any) -> list[OperationalEventOut]:
-        self.authz.require_any(session, PERM_TIMELINE_VIEW, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_TIMELINE_VIEW, PERM_FINDING_READ, PERM_FINDING_VIEW)
         org_id = self._org_id(session)
+        aircraft_id = filters.get("aircraft_id")
+        if aircraft_id:
+            aircraft = self.fleet.get_aircraft(str(aircraft_id))
+            if aircraft is None or aircraft.organization_id != org_id:
+                raise HTTPException(status_code=404, detail="Aircraft not found")
         rows = self.repo.list_events(organization_id=org_id, **filters)
         return [self.event_out(r) for r in rows]
 
-    def aircraft_timeline(self, aircraft_id: str, session: dict[str, Any], *, category: str | None = None) -> list[OperationalEventOut]:
+    def aircraft_timeline(
+        self,
+        aircraft_id: str,
+        session: dict[str, Any],
+        *,
+        category: str | None = None,
+        event_type: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[OperationalEventOut]:
         self.authz.require(session, PERM_TIMELINE_VIEW)
         org_id = self._org_id(session)
         aircraft = self.fleet.get_aircraft(aircraft_id)
         if aircraft is None or aircraft.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Aircraft not found")
-        rows = self.repo.list_events(organization_id=org_id, aircraft_id=aircraft_id, category=category, limit=500)
+        rows = self.repo.list_events(
+            organization_id=org_id,
+            aircraft_id=aircraft_id,
+            category=category,
+            event_type=event_type,
+            since=since,
+            until=until,
+            limit=limit,
+            offset=offset,
+        )
         return [self.event_out(r) for r in rows]
 
+    def get_work_item(self, work_item_id: str, session: dict[str, Any]) -> WorkItemOut:
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW, PERM_WORK_PERFORM)
+        return self.work_out(self._get_scoped_work(work_item_id, session))
+
+    def get_action(self, action_id: str, session: dict[str, Any]) -> MaintenanceActionOut:
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW, PERM_WORK_PERFORM)
+        return self.action_out(self._get_scoped_action(action_id, session))
+
+    def get_reference(self, reference_id: str, session: dict[str, Any]) -> TechnicalReferenceOut:
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
+        return self.ref_out(self._get_scoped_reference(reference_id, session))
+
+    def get_attachment(self, attachment_id: str, session: dict[str, Any]) -> AttachmentOut:
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
+        return self.att_out(self._get_scoped_attachment(attachment_id, session))
+
+    def get_signature(self, signature_id: str, session: dict[str, Any]) -> SignatureOut:
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW, PERM_INSPECTION_READ)
+        return self.sig_out(self._get_scoped_signature(signature_id, session))
+
     def dashboard(self, session: dict[str, Any]) -> DashboardOut:
-        self.authz.require(session, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
         org_id = self._org_id(session)
         me = self.me(session)
         username = str(session.get("operator") or "")
@@ -1397,7 +1553,7 @@ class FindingsService:
         )
 
     def ai_assist(self, payload: AiAssistRequest, session: dict[str, Any]) -> AiAssistOut:
-        self.authz.require(session, PERM_FINDING_READ)
+        self.authz.require_any(session, PERM_FINDING_READ, PERM_FINDING_VIEW)
         org_id = self._org_id(session)
         text = payload.text.strip()
         ata_guess: list[str] = []

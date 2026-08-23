@@ -33,6 +33,7 @@ class Organization(Base):
     display_name: Mapped[str] = mapped_column(String(200), default="")
     organization_type: Mapped[str] = mapped_column(String(40), default="other", index=True)
     country: Mapped[str] = mapped_column(String(80), default="")
+    independent_inspection_required: Mapped[str] = mapped_column(String(10), default="true")
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
