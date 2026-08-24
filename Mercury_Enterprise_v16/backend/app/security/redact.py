@@ -14,11 +14,14 @@ _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)(code_verifier|refresh_token|id_token|access_token)\s*[=:]\s*([^\s&\"']+)"),
     re.compile(r"(?i)([?&](?:code|client_secret|access_token|id_token|refresh_token))=([^&\s]+)"),
     re.compile(r"(?i)(postgres_password|database_url)\s*[=:]\s*([^\s&\"']+)"),
+    re.compile(r"(?i)(otp|totp|totp_secret|mfa_code|verification_code|recovery_code|totp_cipher)\s*[=:]\s*([^\s&\"']+)"),
+    re.compile(r"(?i)(secret)\s*[=:]\s*([A-Z2-7]{16,})"),
 )
 
 
 def redact_text(value: str | None) -> str:
     text = str(value or "")
+    text = re.sub(r"(?i)otpauth://[^\s\"']+", "otpauth://***", text)
     for pattern in _REDACT_PATTERNS:
         text = pattern.sub(lambda m: f"{m.group(1)}=***", text)
     return text
@@ -41,4 +44,12 @@ def is_sensitive_key(name: str | None) -> bool:
         "code_verifier",
         "session_id",
         "mercury_session",
+        "otp",
+        "totp",
+        "totp_secret",
+        "totp_cipher",
+        "mfa_code",
+        "verification_code",
+        "recovery_code",
+        "otpauth_uri",
     }

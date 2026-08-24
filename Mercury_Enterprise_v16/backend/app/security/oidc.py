@@ -50,6 +50,8 @@ def generate_pkce() -> tuple[str, str]:
 
 def public_auth_config() -> dict[str, Any]:
     """Unauthenticated runtime flags. No secrets."""
+    from .mfa import interactive_mfa_required
+
     configured = settings.oidc_is_configured
     return {
         "environment": settings.environment,
@@ -60,6 +62,7 @@ def public_auth_config() -> dict[str, Any]:
         "sim_workspaces_visible": settings.sim_workspaces_visible,
         "https_enabled": settings.https_enabled,
         "lan_port_3000_is_not_production": True,
+        "mfa_required": interactive_mfa_required(),
     }
 
 

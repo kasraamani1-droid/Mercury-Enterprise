@@ -28,12 +28,13 @@ export async function request(path, options = {}) {
 
       try {
         const body = await response.json();
-        detail = body.detail || detail;
+        const raw = body.detail || detail;
+        detail = typeof raw === "string" ? raw : (raw.message || JSON.stringify(raw));
       } catch {
         // Response did not contain JSON error details.
       }
 
-      if (response.status === 401 && path !== "/auth/login") {
+      if (response.status === 401 && path !== "/auth/login" && !String(path || "").startsWith("/auth/mfa/")) {
         notifyAuthRequired();
       }
 
@@ -67,6 +68,47 @@ export async function login(payload) {
       body: JSON.stringify(payload),
     })
   ).json();
+}
+
+async function postMfa(path, payload) {
+  const response = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload || {}),
+  });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const raw = data?.detail;
+    const message = typeof raw === "string" ? raw : (raw?.message || `Request failed (${response.status})`);
+    throw new Error(message);
+  }
+  return data;
+}
+
+export async function enrollMfa() {
+  return postMfa("/auth/mfa/enroll", {});
+}
+
+export async function verifyMfa(code) {
+  return postMfa("/auth/mfa/verify", { code });
+}
+
+export async function challengeMfa(code) {
+  return postMfa("/auth/mfa/challenge", { code });
+}
+
+export async function stepUpMfa(code) {
+  return postMfa("/auth/mfa/step-up", { code });
+}
+
+export async function getMfaStatus() {
+  return (await request("/auth/mfa/status")).json();
 }
 
 export async function logout() {

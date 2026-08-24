@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..findings.authz import AviopecAuthz
+from ..security.controlled_actions import require_controlled_action
 from . import permissions as P
 from .admin_service import AviopecAdminService
 from .schemas import (
@@ -213,10 +214,12 @@ def get_numbering_rule(
 @router.patch("/numbering", response_model=NumberingRuleOut)
 def patch_numbering_rule(
     payload: NumberingRulePatchIn,
+    request: Request,
     organization_id: str | None = None,
     db: Session = Depends(get_db),
     session: dict[str, Any] = Depends(require_org_manage),
 ) -> NumberingRuleOut:
+    require_controlled_action(request, session, db, "numbering.update")
     return _admin(db).update_numbering(session, organization_id, payload)
 
 
@@ -241,10 +244,12 @@ def get_inspection_policy(
 @router.patch("/inspection-policy", response_model=InspectionPolicyOut)
 def patch_inspection_policy(
     payload: InspectionPolicyPatchIn,
+    request: Request,
     organization_id: str | None = None,
     db: Session = Depends(get_db),
     session: dict[str, Any] = Depends(require_org_manage),
 ) -> InspectionPolicyOut:
+    require_controlled_action(request, session, db, "inspection_policy.update")
     return _admin(db).update_inspection_policy(session, organization_id, payload)
 
 

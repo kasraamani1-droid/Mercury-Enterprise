@@ -46,8 +46,11 @@ def _serialize(record: dict[str, Any]) -> dict[str, Any]:
 def _deserialize(record: dict[str, Any]) -> dict[str, datetime | str]:
     out: dict[str, datetime | str] = {}
     for key, value in record.items():
-        if key in {"created_at", "expires_at"}:
-            out[key] = _parse_dt(value)
+        if key in {"created_at", "expires_at", "step_up_until", "step_up_at"}:
+            if value in (None, ""):
+                out[key] = value
+            else:
+                out[key] = _parse_dt(value)
         else:
             out[key] = value
     return out

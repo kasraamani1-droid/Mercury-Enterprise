@@ -77,6 +77,9 @@ class PlatformMfaEnrollment(Base):
     username: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     method: Mapped[str] = mapped_column(String(40), default="totp")  # totp | webauthn
     secret_ref: Mapped[str] = mapped_column(String(200), default="")  # vault/ref — never raw in API
+    totp_cipher: Mapped[str] = mapped_column(Text, default="")
+    otp_counter: Mapped[int] = mapped_column(Integer, default=0)
+    step_up_counter: Mapped[int] = mapped_column(Integer, default=0)
     enabled: Mapped[str] = mapped_column(String(10), default="false")
     verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)

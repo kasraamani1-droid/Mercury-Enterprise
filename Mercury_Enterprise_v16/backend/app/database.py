@@ -544,6 +544,25 @@ def ensure_schema() -> None:
                 )
             )
 
+        mfa_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(platform_mfa_enrollments)")).fetchall()
+        }
+        if mfa_columns:
+            if "totp_cipher" not in mfa_columns:
+                connection.execute(
+                    text("ALTER TABLE platform_mfa_enrollments ADD COLUMN totp_cipher TEXT NOT NULL DEFAULT ''")
+                )
+            if "otp_counter" not in mfa_columns:
+                connection.execute(
+                    text("ALTER TABLE platform_mfa_enrollments ADD COLUMN otp_counter INTEGER NOT NULL DEFAULT 0")
+                )
+            if "step_up_counter" not in mfa_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE platform_mfa_enrollments ADD COLUMN step_up_counter INTEGER NOT NULL DEFAULT 0"
+                    )
+                )
+
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_ops_inspection_one_submitted "
             "ON ops_inspection_cycles (work_item_id) WHERE status = 'SUBMITTED'",

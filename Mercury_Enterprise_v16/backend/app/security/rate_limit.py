@@ -188,7 +188,7 @@ def classify_rate_limit_path(path: str) -> str | None:
         "/api/v1/auth/login",
         "/api/v1/auth/oidc/login",
         "/api/v1/auth/oidc/callback",
-    } or "/auth/oidc/" in path:
+    } or "/auth/oidc/" in path or path.startswith("/api/v1/auth/mfa/"):
         return "login"
     if path.startswith("/api"):
         return "api"

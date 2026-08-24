@@ -61,6 +61,14 @@ from .security.runtime_authz import require_allowed
 from .security.operators import authenticate_credentials, hash_password, operator_store
 from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, client_key, rate_limiter
 from .security.oidc import oidc_service, public_auth_config
+from .security.mfa import (
+    deny_if_mfa_pending,
+    enrollment_active,
+    get_enrollment,
+    interactive_mfa_required,
+    mfa_satisfied,
+)
+from .security.mfa_router import router as mfa_router
 from .security.csrf import csrf_blocked
 from .shared import clamp_page
 from .timeline import TimelineManager
@@ -403,9 +411,31 @@ def _create_session(operator: str, role: str, *, auth_method: str = "session") -
         "created_at": now,
         "expires_at": expires_at,
         "auth_method": auth_method,
+        "mfa_satisfied": "false" if interactive_mfa_required() else "true",
+        "step_up_until": "",
     }
     session_store.save(session_id, record)
     return session_id, expires_at
+
+
+def _auth_login_payload(session_id: str, operator: str, auth_method: str, expires_at: datetime, db: Session) -> dict[str, object]:
+    session = session_store.get(session_id)
+    if session is None:
+        raise HTTPException(status_code=500, detail="Session could not be established")
+    required = interactive_mfa_required()
+    enrolled = enrollment_active(get_enrollment(db, operator))
+    return {
+        "authenticated": (not required) or mfa_satisfied(session),
+        "mfa_required": required,
+        "mfa_enrolled": enrolled,
+        "mfa_pending": required and not mfa_satisfied(session),
+        "operator": operator,
+        "role": str(session["role"]),
+        "expires_at": expires_at.isoformat(),
+        "auth_method": auth_method,
+        "organization_id": str(session["organization_id"]),
+        "site_id": str(session["site_id"]),
+    }
 
 
 def _set_session_cookie(response: Response, session_id: str) -> None:
@@ -454,6 +484,7 @@ def require_session(request: Request) -> dict[str, datetime | str]:
     request.state.role = session["role"]
     request.state.organization_id = session["organization_id"]
     request.state.site_id = session["site_id"]
+    deny_if_mfa_pending(request, session)
     return session
 
 
@@ -809,6 +840,7 @@ app.include_router(event_fabric_router)
 app.include_router(aviopec_router)
 app.include_router(aviopec_admin_router)
 app.include_router(findings_router)
+app.include_router(mfa_router)
 
 
 def custom_openapi():
@@ -1092,13 +1124,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     except Exception:
         logger.exception("Failed to record auth.login audit")
     metrics_mod.set_active_users(session_store.count())
-    return {
-        "authenticated": True,
-        "operator": payload.operator,
-        "role": effective_role,
-        "expires_at": expires_at.isoformat(),
-        "auth_method": "password",
-    }
+    return _auth_login_payload(session_id, payload.operator, "password", expires_at, db)
 
 @app.post(
     "/api/v1/auth/logout",
@@ -1145,12 +1171,30 @@ def logout(response: Response, request: Request, db: Session = Depends(get_db)):
     summary="Session probe",
     description="Returns authenticated=false without a valid cookie (HTTP 200). Does not require a session.",
 )
-def session_status(request: Request):
+def session_status(request: Request, db: Session = Depends(get_db)):
     session = _validate_session(_request_session_id(request))
+    required = interactive_mfa_required()
     if session is None:
-        return {"authenticated": False}
+        return {"authenticated": False, "mfa_required": required}
+    pending = required and not mfa_satisfied(session)
+    enrolled = enrollment_active(get_enrollment(db, str(session.get("operator") or "")))
+    if pending:
+        return {
+            "authenticated": False,
+            "mfa_required": True,
+            "mfa_pending": True,
+            "mfa_enrolled": enrolled,
+            "operator": str(session["operator"]),
+            "role": str(session["role"]),
+            "organization_id": str(session["organization_id"]),
+            "site_id": str(session["site_id"]),
+            "auth_method": str(session.get("auth_method") or "session"),
+        }
     return {
         "authenticated": True,
+        "mfa_required": required,
+        "mfa_pending": False,
+        "mfa_enrolled": enrolled,
         "operator": str(session["operator"]),
         "role": str(session["role"]),
         "organization_id": str(session["organization_id"]),
@@ -1226,18 +1270,11 @@ def oidc_callback(
     metrics_mod.observe_login(success=True)
     metrics_mod.set_active_users(session_store.count())
     accept = (request.headers.get("accept") or "").lower()
+    payload = _auth_login_payload(session_id, user.username, "oidc", expires_at, db)
     if "application/json" in accept and "text/html" not in accept:
-        payload = JSONResponse(
-            {
-                "authenticated": True,
-                "operator": user.username,
-                "role": str(session["role"]),
-                "expires_at": expires_at.isoformat(),
-                "auth_method": "oidc",
-            }
-        )
-        _set_session_cookie(payload, session_id)
-        return payload
+        body = JSONResponse(payload)
+        _set_session_cookie(body, session_id)
+        return body
     redirect = RedirectResponse(url="/", status_code=status.HTTP_302_FOUND)
     _set_session_cookie(redirect, session_id)
     return redirect
@@ -2059,6 +2096,9 @@ def dashboard_summary(
 async def websocket_gateway(websocket: WebSocket):
     session = _validate_session(_websocket_session_id(websocket))
     if session is None:
+        await websocket.close(code=1008)
+        return
+    if interactive_mfa_required() and not mfa_satisfied(session):
         await websocket.close(code=1008)
         return
     # Tenant stamp required by ConnectionManager (RB-02); approvals work is orthogonal.

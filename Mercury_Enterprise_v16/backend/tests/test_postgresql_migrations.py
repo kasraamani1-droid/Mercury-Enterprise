@@ -19,7 +19,7 @@ from alembic.script import ScriptDirectory
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_ROOT / "alembic" / "versions"
-EXPECTED_HEAD = "20260823_0028"
+EXPECTED_HEAD = "20260824_0029"
 REVISION_FILE_RE = re.compile(r"^202\d{5}_\d{4}_.+\.py$")
 
 
@@ -116,6 +116,8 @@ def test_clean_install_upgrade_to_head(tmp_path: Path) -> None:
         assert {"description", "integration_status", "website_url", "fleet_manufacturer_id", "products_json"} <= oem_cols
         user_cols = {c["name"] for c in insp.get_columns("org_users")}
         assert {"first_name", "last_name", "employee_number", "job_title", "primary_facility_id"} <= user_cols
+        mfa_cols = {c["name"] for c in insp.get_columns("platform_mfa_enrollments")}
+        assert {"totp_cipher", "otp_counter", "step_up_counter"} <= mfa_cols
     finally:
         engine.dispose()
 
@@ -142,7 +144,7 @@ def test_rollback_one_revision_then_reupgrade(tmp_path: Path) -> None:
     assert downgraded.returncode == 0, downgraded.stdout + "\n" + downgraded.stderr
     after_down = _run_alembic("current", database_url=url)
     assert after_down.returncode == 0, after_down.stderr
-    assert "20260822_0027" in after_down.stdout
+    assert "20260823_0028" in after_down.stdout
     assert EXPECTED_HEAD not in after_down.stdout
 
     reupgraded = _run_alembic("upgrade", "head", database_url=url)

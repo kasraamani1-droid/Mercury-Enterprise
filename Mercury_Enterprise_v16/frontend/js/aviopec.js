@@ -1,6 +1,7 @@
 import { esc, toast, isUuidLike } from "./utils.js";
 import { API_BASE } from "./config.js";
 import { notifyAuthRequired } from "./api.js";
+import { promptStepUp } from "./mfa.js";
 import { pushRecentObject, relabelObject } from "./workspace-engine/store.js";
 import { setOpsFindingOpener } from "./workspace-engine/engine.js";
 import { setAviopecProductNav } from "./ux2/registry.js";
@@ -81,7 +82,7 @@ const TIMELINE_LABEL = {
   FINDING_REOPENED: "Finding reopened",
 };
 
-async function opsRequest(method, path, body, extraHeaders) {
+async function opsRequest(method, path, body, extraHeaders, retried) {
   const options = { credentials: "include", method };
   if (body !== undefined) {
     options.headers = { "Content-Type": "application/json", ...(extraHeaders || {}) };
@@ -98,8 +99,14 @@ async function opsRequest(method, path, body, extraHeaders) {
     data = null;
   }
   if (!response.ok) {
-    const detail = data?.detail || `Request failed (${response.status})`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const detail = data?.detail;
+    const code = detail && typeof detail === "object" ? detail.code : "";
+    if (response.status === 403 && code === "step_up_required" && !retried) {
+      await promptStepUp();
+      return opsRequest(method, path, body, extraHeaders, true);
+    }
+    const message = typeof detail === "string" ? detail : (detail?.message || JSON.stringify(detail) || `Request failed (${response.status})`);
+    throw new Error(message);
   }
   return data;
 }

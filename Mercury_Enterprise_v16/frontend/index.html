@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="css/design-system.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/layout.css">
-  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/components.css?v=mfa1">
   <link rel="stylesheet" href="css/ux2-shell.css?v=ops-ux4">
   <link rel="stylesheet" href="css/workspace-engine.css">
   <link rel="stylesheet" href="css/responsive.css">
@@ -27,8 +27,23 @@
       <label>Operator <input id="loginOperator" name="operator" autocomplete="username" required></label>
       <label>Password <input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
     </div>
+    <div id="loginMfaFields" class="hidden">
+      <p id="loginMfaHint" class="muted">Enter the authenticator code.</p>
+      <p id="loginMfaSecret" class="mx-mono login-mfa-secret hidden"></p>
+      <label>Authenticator code <input id="loginMfaCode" name="mfa_code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+    </div>
     <p id="loginError" class="login-error hidden" role="alert"></p>
     <button type="submit" id="loginSubmit">Sign in</button>
+  </form>
+</div>
+<div id="stepUpOverlay" class="login-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="stepUpTitle">
+  <form id="stepUpForm" class="login-card" method="post" action="/" autocomplete="off">
+    <h2 id="stepUpTitle">Confirm it's you</h2>
+    <p class="muted">This controlled action requires an authenticator code.</p>
+    <label>Authenticator code <input id="stepUpCode" name="step_up_code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+    <p id="stepUpError" class="login-error hidden" role="alert"></p>
+    <button type="submit" id="stepUpSubmit">Verify</button>
+    <button type="button" id="stepUpCancel" class="mx-btn mx-btn-ghost">Cancel</button>
   </form>
 </div>
 <div id="criticalAlert" class="critical-alert hidden"><strong>CRITICAL AIRSPACE ALERT</strong><span id="criticalAlertText">UAV approaching protected runway zone.</span><button id="dismissAlert">Dismiss</button></div>
@@ -829,9 +844,9 @@
 <script type="importmap">
 {
   "imports": {
-    "/js/aviopec.js": "/js/aviopec.js?v=ops-ux7",
+    "/js/aviopec.js": "/js/aviopec.js?v=ops-ux8",
     "/js/config.js": "/js/config.js?v=rt-int2",
-    "/js/api.js": "/js/api.js?v=rt-int1",
+    "/js/api.js": "/js/api.js?v=rt-int2",
     "/js/ux2/index.js": "/js/ux2/index.js?v=ops-ux8",
     "/js/ux2/workspaces.js": "/js/ux2/workspaces.js?v=ops-ux2",
     "/js/ux2/registry.js": "/js/ux2/registry.js?v=ops-ux8",
@@ -846,6 +861,6 @@
 </script>
 <script src="js/config.local.js?v=rt-int1"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/app.js?v=ops-ux7"></script>
+<script type="module" src="js/app.js?v=ops-ux8"></script>
 </body>
 </html>

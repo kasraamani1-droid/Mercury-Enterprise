@@ -8,6 +8,9 @@ import {
   updateSessionContext,
   login,
   logout,
+  enrollMfa,
+  verifyMfa,
+  challengeMfa,
   listConnectors,
   evaluateDecision,
   getDecision,
@@ -538,12 +541,20 @@ function promptInteractiveLogin(){
     const errorNode = el("loginError");
     const operatorInput = el("loginOperator");
     const passwordInput = el("loginPassword");
+    const passwordFields = el("loginPasswordFields");
+    const mfaFields = el("loginMfaFields");
+    const mfaHint = el("loginMfaHint");
+    const mfaSecret = el("loginMfaSecret");
+    const mfaCode = el("loginMfaCode");
     const submitBtn = el("loginSubmit");
+    const title = el("loginTitle");
     if (!overlay || !form || !operatorInput || !passwordInput) {
       clearLoginPromptLock();
       reject(new Error("Login UI unavailable"));
       return;
     }
+    let stage = "password";
+    let enrolled = false;
     const overlayWasHidden = overlay.classList.contains("hidden");
     overlay.classList.remove("hidden");
     if (errorNode) {
@@ -551,7 +562,52 @@ function promptInteractiveLogin(){
       errorNode.classList.add("hidden");
     }
     if (overlayWasHidden) passwordInput.value = "";
-    operatorInput.focus();
+
+    const showError = (message) => {
+      if (errorNode) {
+        errorNode.textContent = message || "Invalid credentials";
+        errorNode.classList.remove("hidden");
+      }
+    };
+
+    const enterMfaStage = async (mfaEnrolled) => {
+      stage = "mfa";
+      enrolled = Boolean(mfaEnrolled);
+      if (passwordFields) passwordFields.classList.add("hidden");
+      operatorInput.required = false;
+      passwordInput.required = false;
+      if (mfaFields) mfaFields.classList.remove("hidden");
+      if (mfaCode) mfaCode.required = true;
+      if (title) title.textContent = "Verification required";
+      if (submitBtn) submitBtn.textContent = "Verify";
+      if (!enrolled) {
+        if (mfaHint) mfaHint.textContent = "Add this key to your authenticator app, then enter the code.";
+        const setup = await enrollMfa();
+        if (mfaSecret) {
+          mfaSecret.textContent = setup.secret || "";
+          mfaSecret.classList.remove("hidden");
+        }
+      } else if (mfaHint) {
+        mfaHint.textContent = "Enter the authenticator code.";
+        if (mfaSecret) mfaSecret.classList.add("hidden");
+      }
+      if (mfaCode) {
+        mfaCode.value = "";
+        mfaCode.focus();
+      }
+    };
+
+    getSessionStatus().then(async (pending) => {
+      if (pending?.mfa_pending) {
+        try {
+          await enterMfaStage(pending.mfa_enrolled);
+        } catch (error) {
+          showError(error.message || "MFA enrollment failed");
+        }
+      } else {
+        operatorInput.focus();
+      }
+    }).catch(() => operatorInput.focus());
 
     const onSubmit = async event => {
       event.preventDefault();
@@ -560,8 +616,24 @@ function promptInteractiveLogin(){
       loginSubmitInFlight = true;
       if (submitBtn) submitBtn.disabled = true;
       try {
+        if (stage === "mfa") {
+          const code = String(mfaCode?.value || "").trim();
+          const session = enrolled ? await challengeMfa(code) : await verifyMfa(code);
+          if (!session.authenticated) {
+            throw new Error("Verification failed");
+          }
+          form.onsubmit = null;
+          overlay.classList.add("hidden");
+          clearLoginPromptLock();
+          resolve(session);
+          return;
+        }
         const { operator, password } = readLoginCredentials(form, operatorInput, passwordInput);
         const session = await login({ operator, password });
+        if (session.mfa_required && !session.authenticated) {
+          await enterMfaStage(session.mfa_enrolled);
+          return;
+        }
         if (!session.authenticated) {
           throw new Error("Authentication failed");
         }
@@ -570,10 +642,7 @@ function promptInteractiveLogin(){
         clearLoginPromptLock();
         resolve(session);
       } catch (error) {
-        if (errorNode) {
-          errorNode.textContent = error.message || "Invalid credentials";
-          errorNode.classList.remove("hidden");
-        }
+        showError(error.message || "Invalid credentials");
       } finally {
         loginSubmitInFlight = false;
         if (submitBtn) submitBtn.disabled = false;

@@ -78,6 +78,10 @@ ACTION_SECURITY_EVENT = "security.event"
 ACTION_AUTHZ_DENIED = "security.authz_denied"
 ACTION_OIDC_LOGIN = "auth.oidc_login"
 ACTION_OIDC_BIND = "org.user.oidc_bind"
+ACTION_MFA_ENROLL = "auth.mfa.enroll"
+ACTION_MFA_VERIFY = "auth.mfa.verify"
+ACTION_MFA_CHALLENGE = "auth.mfa.challenge"
+ACTION_MFA_STEP_UP = "auth.mfa.step_up"
 
 
 def list_audit_events(

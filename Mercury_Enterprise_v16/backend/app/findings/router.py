@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..security.controlled_actions import require_controlled_action
 from .authz import AviopecAuthz
 from .constants import PERM_FINDING_READ, PERM_FINDING_VIEW
 from .schemas import (
@@ -224,9 +225,11 @@ def block_work(
 def sign_work(
     work_item_id: str,
     payload: WorkItemSignRequest,
+    request: Request,
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
+    require_controlled_action(request, session, db, "work.sign")
     return _svc(db).sign_work(work_item_id, payload, session)
 
 
@@ -320,9 +323,11 @@ def get_inspection(
 def accept_inspection(
     inspection_id: str,
     payload: InspectionDecisionRequest,
+    request: Request,
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
+    require_controlled_action(request, session, db, "inspection.accept")
     return _svc(db).accept_inspection(inspection_id, payload, session)
 
 
@@ -330,9 +335,11 @@ def accept_inspection(
 def reject_inspection(
     inspection_id: str,
     payload: InspectionDecisionRequest,
+    request: Request,
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
+    require_controlled_action(request, session, db, "inspection.reject")
     return _svc(db).reject_inspection(inspection_id, payload, session)
 
 
