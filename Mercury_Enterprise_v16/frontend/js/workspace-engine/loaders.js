@@ -189,10 +189,13 @@ export async function loadRelatedBundle(type, id, record) {
     if (bundle.twin?.id) await hydrateTwinDetails(bundle, bundle.twin.id, { asPrimaryTimeline: false });
     const opsFindings = await softGet(`/findings?aircraft_id=${encodeURIComponent(id)}&limit=50`);
     const opsTimeline = await softGet(`/aircraft/${encodeURIComponent(id)}/timeline`);
+    const opsRecords = await softGet(`/technical-records?aircraft_id=${encodeURIComponent(id)}`);
     bundle.opsFindingsLoad = { ok: opsFindings.ok, status: opsFindings.status, error: opsFindings.error || "" };
     bundle.opsFindings = listify(opsFindings.data);
     bundle.opsTimelineLoad = { ok: opsTimeline.ok, status: opsTimeline.status, error: opsTimeline.error || "" };
     bundle.opsTimeline = listify(opsTimeline.data);
+    bundle.opsRecordsLoad = { ok: opsRecords.ok, status: opsRecords.status, error: opsRecords.error || "" };
+    bundle.opsRecords = listify(opsRecords.data);
   }
 
   if (type === "workOrder") {

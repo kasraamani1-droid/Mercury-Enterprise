@@ -53,7 +53,7 @@ import {
   renderTwinRelationships,
   renderTwinReliability,
 } from "./twin-ops.js";
-import { renderAircraftOpsFindings, renderOpsFindingWorkspace } from "./aviopec-ops.js";
+import { renderAircraftOpsFindings, renderAircraftOpsManufacturer, renderAircraftOpsOverview, renderAircraftOpsRecords, renderAircraftOpsTimeline, renderAircraftOpsWork, renderOpsFindingWorkspace } from "./aviopec-ops.js";
 
 export function renderShellSkeleton() {
   return `
@@ -74,12 +74,17 @@ export function renderHeader(session, typeDef, record) {
   const actions = (typeDef.quickActions || [])
     .map((a) => `<button type="button" class="mx-btn mx-btn-ghost mx-btn-sm" data-we-action="${esc(a.id)}">${esc(a.label)}</button>`)
     .join("");
+  const meta =
+    session.type === "aircraft"
+      ? `<p class="mx-subtitle">${esc([record?.manufacturer, record?.model || record?.model_name, record?.serial_number, record?.facility_id || record?.home_base_site_id].filter(Boolean).join(" · "))}</p>`
+      : "";
   return `
     <div class="we-header-left">
       <span class="we-type-badge">${esc(typeDef.icon || "•")} ${esc(typeDef.label)}</span>
       <h1 class="we-title">${esc(String(label))}</h1>
       <span class="mx-chip">${esc(String(status))}</span>
       <span class="mx-mono we-id">${esc(session.id)}</span>
+      ${meta}
     </div>
     <div class="we-header-actions">${actions}
       <button type="button" class="mx-btn mx-btn-ghost mx-btn-sm" data-we-action="close">Close</button>
@@ -175,8 +180,23 @@ export function renderMainTab(session, typeDef, record, bundle, tabId) {
   if (session.type === "opsFinding" && (tabId === "overview" || tabId === "history")) {
     return renderOpsFindingWorkspace(session, record, bundle);
   }
+  if (session.type === "aircraft" && tabId === "overview") {
+    return renderAircraftOpsOverview(session, record, bundle);
+  }
   if (session.type === "aircraft" && tabId === "opsFindings") {
-    return renderAircraftOpsFindings(session, bundle);
+    return renderAircraftOpsFindings(session, record, bundle);
+  }
+  if (session.type === "aircraft" && tabId === "opsWork") {
+    return renderAircraftOpsWork(session, bundle);
+  }
+  if (session.type === "aircraft" && tabId === "opsRecords") {
+    return renderAircraftOpsRecords(session, bundle);
+  }
+  if (session.type === "aircraft" && tabId === "opsTimeline") {
+    return renderAircraftOpsTimeline(session, bundle);
+  }
+  if (session.type === "aircraft" && tabId === "opsManufacturer") {
+    return renderAircraftOpsManufacturer(session, record);
   }
   if (session.type === "check" && tabId === "overview") {
     return renderCheckWorkspace(session, record, bundle);

@@ -119,8 +119,11 @@ export async function openObject(type, id, options = {}) {
 
   let record;
   let bundle;
-  if (cache.has(key) && !options.refresh) {
-    ({ record, bundle } = cache.get(key));
+  const cached = !options.refresh ? cache.get(key) : null;
+  const cacheUsable =
+    cached && cached.bundle?.recordLoad?.ok !== false && String(cached.record?.status || "") !== "unavailable";
+  if (cacheUsable) {
+    ({ record, bundle } = cached);
   } else {
     const loaded = await loadObjectRecord(type, oid);
     if (generation !== openGeneration) return null;

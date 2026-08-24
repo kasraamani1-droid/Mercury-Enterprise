@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/components.css">
-  <link rel="stylesheet" href="css/ux2-shell.css">
+  <link rel="stylesheet" href="css/ux2-shell.css?v=ops-ux4">
   <link rel="stylesheet" href="css/workspace-engine.css">
   <link rel="stylesheet" href="css/responsive.css">
 </head>
@@ -92,6 +92,7 @@
     </div>
     <div id="ux2TabBar" class="ux2-tabbar" aria-label="Open workspace tabs"></div>
     <div class="ux2-content" id="ux2Content">
+<nav id="aviopecBreadcrumb" class="aviopec-crumb" hidden aria-label="Breadcrumb"></nav>
 
 <aside id="notificationCenter" class="notification-center hidden"><div class="panel-title"><h3>Notification center</h3><button id="clearNotifications" class="ghost small">Clear</button></div><div id="notificationList"><div class="empty">No notifications.</div></div></aside>
 
@@ -575,8 +576,8 @@
 <section id="contextWorkspace" class="workspace-page ux2-page hidden" aria-label="Object workspace engine"></section>
 
 <section id="aircraftWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">Aircraft Workspace</div><h1>Aircraft Registry</h1><p>Search, register, and open serialized aircraft records. Click a row to open the object workspace.</p></div>
-    <button type="button" class="mx-btn mx-btn-ghost" data-ux2-goto="fleet">Fleet view</button></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Aircraft</h1><p>Operational aircraft list. Open a row for findings, work, records, and timeline.</p></div>
+    <button type="button" class="mx-btn" data-ux2-goto="findings">Findings</button></div>
   <div id="aircraftControls"></div>
   <div id="aircraftTable" class="hidden" aria-hidden="true"></div>
 </section>
@@ -587,13 +588,13 @@
 </section>
 
 <section id="aviopecDashWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Operations Dashboard</h1><p>Role-aware queues for maintenance and quality. AI never signs, inspects, or certifies work.</p></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Operations Dashboard</h1><p>Aircraft, findings, work, inspection, and closure at a glance. Counts show 0 when empty.</p></div>
     <button type="button" class="mx-btn" data-ux2-goto="findings">Open findings</button></div>
   <div id="aviopecDashBody"></div>
 </section>
 
 <section id="findingsWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Findings</div><h1>Snags &amp; Findings</h1><p>Controlled lifecycle: open → assign → work → sign → inspect → close. Closed records stay protected. Authorized reopen preserves original closure.</p></div></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Findings</h1><p>Create, assign, work, sign, inspect, and close findings. Closed records stay protected.</p></div></div>
   <div class="aviopec-split">
     <div>
       <article class="mx-card" style="margin-bottom:14px">
@@ -601,15 +602,16 @@
         <div id="aviopecCreateFinding"></div>
       </article>
       <div class="aviopec-filters">
-        <input id="aviopecFindingSearch" class="mx-input" placeholder="Search number, registration, ATA, text" aria-label="Search findings" />
-        <select id="aviopecFindingStatus" class="mx-input" aria-label="Status filter">
+        <input id="aviopecFindingSearch" class="mx-input" placeholder="Search number, registration, description, ATA, assignee" aria-label="Search findings" />
+        <button type="button" class="mx-btn aviopec-action" id="aviopecFindingApply">Search</button>
+      </div>
+      <div id="aviopecFindingFilters" class="oem-filters" role="group" aria-label="Finding status filters"></div>
+      <select id="aviopecFindingStatus" class="hidden" aria-hidden="true">
           <option value="">All statuses</option>
           <option>OPEN</option><option>ASSIGNED</option><option>IN_WORK</option>
           <option>AWAITING_INSPECTION</option><option>REJECTED</option><option>REWORK</option>
           <option>CLOSED</option><option>REOPENED</option><option>CANCELLED</option>
         </select>
-        <button type="button" class="mx-btn aviopec-action" id="aviopecFindingApply">Filter</button>
-      </div>
       <div id="aviopecFindingTable"></div>
     </div>
     <div id="aviopecFindingDetail"></div>
@@ -617,15 +619,13 @@
 </section>
 
 <section id="myWorkWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>My Work</h1><p>Assigned findings, in-progress work, and rejected items returned from quality.</p></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>My Work</h1><p>Assigned to you, in progress, rejected / rework, and recently completed.</p></div>
     <button type="button" class="mx-btn mx-btn-ghost" data-ux2-goto="findings">All findings</button></div>
-  <div id="aviopecDashBodyClone" class="hidden"></div>
-  <p class="mx-subtitle">Technician queue uses the same operational dashboard filtered to your assignments.</p>
   <div id="aviopecMyWorkBody"></div>
 </section>
 
 <section id="qualityWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC Quality</div><h1>Inspection Queue</h1><p>Accept or reject submitted work. Each rejection is preserved as its own inspection cycle.</p></div></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Inspection</h1><p>Independent inspection queue. Accept or reject submitted work. Each rejection is preserved as its own cycle.</p></div></div>
   <div id="aviopecQualityQueue"></div>
 </section>
 
@@ -635,7 +635,7 @@
 </section>
 
 <section id="aviopecTimelineWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Aircraft Timeline</h1><p>Projected from immutable operational events for C-GAVP (demo airframe).</p></div>
+  <div class="ux2-page-header"><div><div class="mx-label">AVIOPEC</div><h1>Aircraft Timeline</h1><p>Operational events for the selected aircraft.</p></div>
     <button type="button" class="mx-btn mx-btn-ghost" data-we-open="aircraft:ac-c-gavp" data-we-label="C-GAVP">Open C-GAVP</button></div>
   <div id="aviopecTimelineBody" class="mx-timeline"></div>
 </section>
@@ -787,8 +787,21 @@
 </section>
 
 <section id="oemWorkspace" class="workspace-page ux2-page hidden">
-  <div class="ux2-page-header"><div><div class="mx-label">OEM Portal</div><h1>Manufacturer Catalog</h1><p>Readiness manufacturer list. Full OEM collaboration UI is deferred post-RC.</p></div></div>
-  <div id="oemBoard" class="mx-grid mx-grid-3"></div>
+  <div class="ux2-page-header" id="oemWorkspaceHeader">
+    <div>
+      <div class="mx-label">OEM Portal</div>
+      <h1>Manufacturer Catalog</h1>
+      <p>Internal AVIOPEC manufacturer workspace.</p>
+    </div>
+  </div>
+  <div id="oemCatalogPanel">
+    <div class="oem-toolbar">
+      <input id="oemSearch" class="mx-input" type="search" placeholder="Search manufacturer, classification, or product" aria-label="Search manufacturer catalog" />
+      <div id="oemFilters" class="oem-filters" role="group" aria-label="Manufacturer catalog filters"></div>
+    </div>
+    <div id="oemBoard" class="mx-grid mx-grid-3"></div>
+  </div>
+  <div id="oemDetailPanel" class="hidden"></div>
 </section>
 
 <section id="aiWorkspace" class="workspace-page ux2-page hidden">
@@ -817,11 +830,21 @@
 {
   "imports": {
     "/js/aviopec.js": "/js/aviopec.js?v=ops-ux7",
-    "/js/workspace-engine/engine.js": "/js/workspace-engine/engine.js?v=ops-ux7"
+    "/js/config.js": "/js/config.js?v=rt-int2",
+    "/js/api.js": "/js/api.js?v=rt-int1",
+    "/js/ux2/index.js": "/js/ux2/index.js?v=ops-ux8",
+    "/js/ux2/workspaces.js": "/js/ux2/workspaces.js?v=ops-ux2",
+    "/js/ux2/registry.js": "/js/ux2/registry.js?v=ops-ux8",
+    "/js/ux2/oem.js": "/js/ux2/oem.js?v=oem-ws4",
+    "/js/workspace-engine/aviopec-ops.js": "/js/workspace-engine/aviopec-ops.js?v=ops-ux2",
+    "/js/workspace-engine/types.js": "/js/workspace-engine/types.js?v=ops-ux1",
+    "/js/workspace-engine/loaders.js": "/js/workspace-engine/loaders.js?v=ops-ux1",
+    "/js/workspace-engine/render.js": "/js/workspace-engine/render.js?v=ops-ux1",
+    "/js/workspace-engine/engine.js": "/js/workspace-engine/engine.js?v=ops-ux8"
   }
 }
 </script>
-<script src="js/config.local.js"></script>
+<script src="js/config.local.js?v=rt-int1"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module" src="js/app.js?v=ops-ux7"></script>
 </body>

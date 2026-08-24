@@ -132,10 +132,17 @@ PERM_RECORD_EXPORT = "technical_record.export"
 PERM_RECORD_AMEND = "technical_record.amend"
 PERM_TIMELINE_VIEW = "timeline.view"
 PERM_AUDIT_VIEW = "audit.view"
+PERM_OEM_VIEW = "oem.view"
+PERM_OEM_READ = "oem.read"
+PERM_OEM_MANAGE = "oem.manage"
+PERM_TECH_REF_VIEW = "technical_reference.view"
+PERM_TECH_REF_LINK = "technical_reference.link"
 
 PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
     PERM_FINDING_VIEW: (PERM_FINDING_VIEW, PERM_FINDING_READ),
     PERM_FINDING_READ: (PERM_FINDING_VIEW, PERM_FINDING_READ),
+    PERM_OEM_VIEW: (PERM_OEM_VIEW, PERM_OEM_READ),
+    PERM_OEM_READ: (PERM_OEM_VIEW, PERM_OEM_READ),
     PERM_INSPECTION_VIEW: (PERM_INSPECTION_VIEW, PERM_INSPECTION_READ),
     PERM_INSPECTION_READ: (PERM_INSPECTION_VIEW, PERM_INSPECTION_READ),
     PERM_WORK_CREATE: (PERM_WORK_CREATE, PERM_WORK_EDIT),
@@ -177,6 +184,11 @@ ALL_OPS_PERMISSIONS = frozenset(
         "aircraft.create",
         "aircraft.view",
         "aircraft.edit",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_OEM_MANAGE,
+        PERM_TECH_REF_VIEW,
+        PERM_TECH_REF_LINK,
     }
 )
 
@@ -199,6 +211,9 @@ TECHNICIAN_PERMS = frozenset(
         PERM_TIMELINE_VIEW,
         "aircraft.view",
         "aircraft.edit",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_TECH_REF_VIEW,
     }
 )
 
@@ -214,6 +229,8 @@ SUPERVISOR_PERMS = TECHNICIAN_PERMS | frozenset(
         "facility.manage",
         "user.manage",
         "aircraft.create",
+        PERM_OEM_MANAGE,
+        PERM_TECH_REF_LINK,
     }
 )
 
@@ -229,6 +246,9 @@ INSPECTOR_PERMS = frozenset(
         PERM_TIMELINE_VIEW,
         PERM_AUDIT_VIEW,
         "aircraft.view",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_TECH_REF_VIEW,
     }
 )
 
@@ -245,6 +265,9 @@ ENGINEER_PERMS = frozenset(
         PERM_TIMELINE_VIEW,
         "aircraft.view",
         "aircraft.edit",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_TECH_REF_VIEW,
     }
 )
 
@@ -257,6 +280,9 @@ PLANNER_PERMS = frozenset(
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
         "aircraft.view",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_TECH_REF_VIEW,
     }
 )
 
@@ -269,6 +295,9 @@ READONLY_PERMS = frozenset(
         PERM_RECORD_VIEW,
         PERM_TIMELINE_VIEW,
         "aircraft.view",
+        PERM_OEM_VIEW,
+        PERM_OEM_READ,
+        PERM_TECH_REF_VIEW,
     }
 )
 

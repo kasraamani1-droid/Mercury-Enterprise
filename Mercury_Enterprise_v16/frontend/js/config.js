@@ -1,20 +1,43 @@
-export function resolveApiBase() {
-  if (typeof window !== "undefined" && window.__MERCURY_API_BASE__) {
-    return String(window.__MERCURY_API_BASE__).replace(/\/$/, "");
+/**
+ * localhost and 127.0.0.1 are different cookie sites. Dual-process demos must
+ * call the API on the same hostname as the page so the session cookie is sent.
+ */
+export function alignLoopbackHost(url) {
+  if (typeof window === "undefined" || !window.location || !url) return url;
+  try {
+    const pageHost = window.location.hostname;
+    if (pageHost !== "localhost" && pageHost !== "127.0.0.1") return url;
+    const parsed = new URL(url, window.location.href);
+    if (
+      (parsed.hostname === "127.0.0.1" && pageHost === "localhost") ||
+      (parsed.hostname === "localhost" && pageHost === "127.0.0.1")
+    ) {
+      parsed.hostname = pageHost;
+    }
+    return parsed.toString().replace(/\/$/, "");
+  } catch {
+    return url;
   }
-  if (typeof document !== "undefined") {
+}
+
+export function resolveApiBase() {
+  let raw = "";
+  if (typeof window !== "undefined" && window.__MERCURY_API_BASE__) {
+    raw = String(window.__MERCURY_API_BASE__).replace(/\/$/, "");
+  } else if (typeof document !== "undefined") {
     const meta = document.querySelector('meta[name="mercury-api-base"]');
     const content = meta && meta.getAttribute("content");
     if (content && content.trim()) {
-      return content.trim().replace(/\/$/, "");
+      raw = content.trim().replace(/\/$/, "");
     }
   }
+  if (raw) return alignLoopbackHost(raw);
   return "/api/v1";
 }
 
 export function resolveWsUrl() {
   if (typeof window !== "undefined" && window.__MERCURY_WS_URL__) {
-    return String(window.__MERCURY_WS_URL__);
+    return alignLoopbackHost(String(window.__MERCURY_WS_URL__));
   }
   if (typeof window === "undefined" || !window.location) {
     return "ws://localhost/api/v1/ws";
@@ -23,8 +46,17 @@ export function resolveWsUrl() {
   return `${proto}//${window.location.host}/api/v1/ws`;
 }
 
-/** Same-origin relative API by default; override via window.__MERCURY_API_BASE__ or meta mercury-api-base. */
-export const API_BASE = resolveApiBase();
+/** Same-origin relative API by default; override via window.__MERCURY_API_BASE__ or meta mercury-api-base.
+ *  Re-resolved on each string coercion so loopback host alignment is not stuck on a cached module value.
+ */
+export const API_BASE = {
+  toString() {
+    return resolveApiBase();
+  },
+  valueOf() {
+    return resolveApiBase();
+  },
+};
 
 export const AIRPORTS = {
   CYUL: { name: "Montréal–Trudeau", center: [45.4706, -73.7408], zoom: 13 },

@@ -167,6 +167,26 @@ function isObjectHash() {
   return /^#\/?object\//.test(location.hash || "");
 }
 
+export function parseOemRoute(rawId) {
+  const raw = String(rawId || "").replace(/^#\/?/, "").trim();
+  const path = raw.split("?")[0];
+  if (path === "oem") return { workspace: "oem", code: "", hash: raw.startsWith("oem") ? raw : "oem" };
+  const match = path.match(/^oem\/([^/?#]+)$/i);
+  if (!match) return null;
+  const code = decodeURIComponent(match[1]).toLowerCase();
+  return { workspace: "oem", code, hash: `oem/${code}` };
+}
+
+function parseWorkspacePath(rawId) {
+  const raw = String(rawId || "").replace(/^#\/?/, "").trim();
+  const oemRoute = parseOemRoute(raw);
+  if (oemRoute) return { id: "oem", hashId: oemRoute.hash, query: new URLSearchParams(), oemRoute };
+  const [path, qs] = raw.split("?");
+  const query = new URLSearchParams(qs || "");
+  const id = WORKSPACE_IDS.includes(path) ? path : "";
+  return { id, hashId: qs ? `${path}?${qs}` : path, query, oemRoute: null };
+}
+
 function syncLegacyNav(id) {
   document.querySelectorAll(".product-tab").forEach((b) => {
     b.classList.toggle("active", b.dataset.workspace === id);
@@ -181,10 +201,19 @@ export function navigate(rawId, _ctx = {}) {
     if (cmd === "notifications") $("notificationButton")?.click();
     return;
   }
-  if (!getSimWorkspacesVisible() && isSimulatedWorkspace(rawId)) {
+  if (!getSimWorkspacesVisible() && isSimulatedWorkspace(String(rawId).split("?")[0])) {
     rawId = "home";
   }
-  const id = WORKSPACE_IDS.includes(rawId) ? rawId : "home";
+  const parsed = parseWorkspacePath(rawId);
+  const oemRoute = parsed.oemRoute;
+  const id = parsed.id || "home";
+  const hashId = parsed.hashId || id;
+  if (id === "findings") {
+    window.__aviopecFindingStatus = parsed.query.get("status") || "";
+    window.__aviopecFindingAircraft = parsed.query.get("aircraft") || "";
+    const createAc = parsed.query.get("create") || "";
+    if (createAc) window.__aviopecCreateAircraftId = createAc;
+  }
   activeId = id;
   pushRecent(id);
   openTabs = getOpenTabs();
@@ -204,8 +233,14 @@ export function navigate(rawId, _ctx = {}) {
   renderTabs();
   document.body.classList.remove("ux2-nav-open");
 
+  try {
+    if (id !== "context") history.replaceState({ workspace: id, oem: oemRoute?.code || "" }, "", `#/${hashId}`);
+  } catch {
+    /* ignore */
+  }
+
   if (navigateImpl) navigateImpl(id);
-  refreshUxWorkspace(id).catch(() => {});
+  refreshUxWorkspace(id, oemRoute?.code || "").catch(() => {});
 
   if (id === "context") {
     const sessions = getOpenObjectSessions();
@@ -214,12 +249,6 @@ export function navigate(rawId, _ctx = {}) {
       return;
     }
     ensureContextEmpty();
-  }
-
-  try {
-    if (id !== "context") history.replaceState({ workspace: id }, "", `#/${id}`);
-  } catch {
-    /* ignore */
   }
 }
 
@@ -327,6 +356,13 @@ function bindChrome() {
       navigate(goto.getAttribute("data-ux2-goto"));
     }
   });
+  window.addEventListener("hashchange", () => {
+    if (isObjectHash()) return;
+    const hash = (location.hash || "").replace(/^#\/?/, "");
+    if (!hash) return;
+    const parsed = parseWorkspacePath(hash);
+    if (parsed.id || parsed.oemRoute) navigate(hash);
+  });
 }
 
 export function initializeUx2(options = {}) {
@@ -369,9 +405,12 @@ export function initializeUx2(options = {}) {
     activeId = "context";
     renderTabs();
     renderSidebar();
+  } else if (hash === "oem" || hash.startsWith("oem/")) {
+    navigate(hash);
   } else {
-    const initial = WORKSPACE_IDS.includes(hash) ? hash : options.initial || "home";
-    navigate(initial);
+    const parsed = parseWorkspacePath(hash);
+    const initial = parsed.id || options.initial || "home";
+    navigate(parsed.id ? hash : initial);
   }
 
   return { navigate, openObject, weApi };

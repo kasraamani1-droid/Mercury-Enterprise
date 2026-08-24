@@ -19,7 +19,7 @@ from alembic.script import ScriptDirectory
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_ROOT / "alembic" / "versions"
-EXPECTED_HEAD = "20260822_0027"
+EXPECTED_HEAD = "20260823_0028"
 REVISION_FILE_RE = re.compile(r"^202\d{5}_\d{4}_.+\.py$")
 
 
@@ -110,6 +110,10 @@ def test_clean_install_upgrade_to_head(tmp_path: Path) -> None:
         tables = set(insp.get_table_names())
         assert "aviopec_events" in tables
         assert "ops_findings" in tables
+        assert "oem_manufacturers" in tables
+        assert "oem_support_resources" in tables
+        oem_cols = {c["name"] for c in insp.get_columns("oem_manufacturers")}
+        assert {"description", "integration_status", "website_url", "fleet_manufacturer_id", "products_json"} <= oem_cols
         user_cols = {c["name"] for c in insp.get_columns("org_users")}
         assert {"first_name", "last_name", "employee_number", "job_title", "primary_facility_id"} <= user_cols
     finally:
@@ -138,7 +142,7 @@ def test_rollback_one_revision_then_reupgrade(tmp_path: Path) -> None:
     assert downgraded.returncode == 0, downgraded.stdout + "\n" + downgraded.stderr
     after_down = _run_alembic("current", database_url=url)
     assert after_down.returncode == 0, after_down.stderr
-    assert "20260821_0026" in after_down.stdout
+    assert "20260822_0027" in after_down.stdout
     assert EXPECTED_HEAD not in after_down.stdout
 
     reupgraded = _run_alembic("upgrade", "head", database_url=url)

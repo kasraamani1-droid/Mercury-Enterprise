@@ -8,7 +8,7 @@ export const NAV_SECTIONS = [
       { id: "home", label: "Landing Dashboard", icon: "⌂", shortcut: "G H", keywords: "home landing overview" },
       { id: "context", label: "Open Objects", icon: "◉", shortcut: "G X", keywords: "object context workspace engine" },
       { id: "command", label: "Command Ops (SIM)", icon: "◎", shortcut: "G C", keywords: "incidents ops command simulated", simulated: true },
-      { id: "aircraft", label: "Aircraft Workspace", icon: "✈", shortcut: "G A", keywords: "aircraft registration" },
+      { id: "aircraft", label: "Aircraft", icon: "✈", shortcut: "G A", keywords: "aircraft registration" },
       { id: "fleet", label: "Fleet Workspace", icon: "▣", shortcut: "G F", keywords: "fleet registry" },
     ],
   },
@@ -19,11 +19,11 @@ export const NAV_SECTIONS = [
       { id: "aviopecDash", label: "Dashboard", icon: "▣", shortcut: "G 1", keywords: "aviopec dashboard my work quality", perm: "finding.read" },
       { id: "findings", label: "Findings", icon: "!", shortcut: "G 2", keywords: "snag finding ata work", perm: "finding.read" },
       { id: "myWork", label: "My Work", icon: "⚒", shortcut: "G 3", keywords: "assigned technician work", perm: "work.perform" },
-      { id: "quality", label: "Quality", icon: "✓", shortcut: "G 4", keywords: "inspection accept reject", perm: "inspection.read" },
+      { id: "quality", label: "Inspection", icon: "✓", shortcut: "G 4", keywords: "inspection accept reject quality", perm: "inspection.read" },
       { id: "technicalRecords", label: "Technical Records", icon: "▤", shortcut: "G 5", keywords: "technical record closure", perm: "technical_record.view" },
       { id: "aviopecTimeline", label: "Timeline", icon: "↺", shortcut: "G 6", keywords: "aircraft timeline events", perm: "timeline.view" },
       { id: "aviopecAi", label: "AI Assistant", icon: "✦", shortcut: "G 7", keywords: "advisory ata assistant", perm: "finding.read" },
-      { id: "aviopecAdmin", label: "Administration", icon: "⚙", shortcut: "G 8", keywords: "organization facilities numbering inspection policy authorizations audit", perm: ["organization.manage", "facility.manage", "user.manage", "audit.view"] },
+      { id: "aviopecAdmin", label: "Administration", icon: "⚙", shortcut: "G 8", keywords: "organization facilities numbering inspection policy authorizations audit", perm: ["organization.manage", "facility.manage", "user.manage"] },
     ],
   },
   {
@@ -56,7 +56,7 @@ export const NAV_SECTIONS = [
       { id: "assetTwin", label: "Digital Twin", icon: "◉", shortcut: "G T", keywords: "twin passport lifecycle" },
       { id: "digitalTwin", label: "Ops Twin (SIM)", icon: "⌖", shortcut: "", keywords: "airport twin sim", simulated: true },
       { id: "authority", label: "Authority Portal", icon: "⚖", shortcut: "G U", keywords: "authority compliance" },
-      { id: "oem", label: "OEM Portal", icon: "🏭", shortcut: "", keywords: "oem manufacturer" },
+      { id: "oem", label: "Manufacturers", icon: "🏭", shortcut: "", keywords: "oem manufacturer catalog", perm: ["oem.view", "oem.read"] },
       { id: "organization", label: "Organization Portal", icon: "⌂", shortcut: "G N", keywords: "org sites teams" },
       { id: "ai", label: "AI Workspace", icon: "✦", shortcut: "G Q", keywords: "copilot advisory ai" },
     ],
@@ -83,6 +83,32 @@ export const NAV_SECTIONS = [
   },
 ];
 
+export const AVIOPEC_PRODUCT_NAV = {
+  id: "aviopec-product",
+  label: "AVIOPEC",
+  items: [
+    { id: "aviopecDash", label: "Dashboard", icon: "▣", shortcut: "G 1", keywords: "aviopec dashboard operations", perm: "finding.read" },
+    { id: "aircraft", label: "Aircraft", icon: "✈", shortcut: "G A", keywords: "aircraft registration fleet", perm: "aircraft.view" },
+    { id: "findings", label: "Findings", icon: "!", shortcut: "G 2", keywords: "snag finding ata work", perm: "finding.read" },
+    { id: "myWork", label: "My Work", icon: "⚒", shortcut: "G 3", keywords: "assigned technician work", perm: "work.perform" },
+    { id: "quality", label: "Inspection", icon: "✓", shortcut: "G 4", keywords: "inspection accept reject quality", perm: "inspection.read" },
+    { id: "technicalRecords", label: "Technical Records", icon: "▤", shortcut: "G 5", keywords: "technical record closure", perm: "technical_record.view" },
+    { id: "workOrders", label: "Maintenance", icon: "☰", shortcut: "G W", keywords: "work package job card maintenance" },
+    { id: "oem", label: "Manufacturers", icon: "🏭", shortcut: "", keywords: "oem manufacturer catalog", perm: ["oem.view", "oem.read"] },
+    { id: "aviopecAdmin", label: "Administration", icon: "⚙", shortcut: "G 8", keywords: "organization facilities numbering inspection policy authorizations audit", perm: ["organization.manage", "facility.manage", "user.manage"] },
+  ],
+};
+
+let aviopecProductNav = false;
+
+export function setAviopecProductNav(enabled) {
+  aviopecProductNav = Boolean(enabled);
+}
+
+export function getAviopecProductNav() {
+  return aviopecProductNav;
+}
+
 export function allWorkspaces() {
   const items = [];
   for (const section of NAV_SECTIONS) {
@@ -92,11 +118,14 @@ export function allWorkspaces() {
 }
 
 export function visibleNavSections(simVisible = true) {
-  if (simVisible) return NAV_SECTIONS;
-  return NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => !item.simulated),
-  })).filter((section) => section.items.length);
+  const source = aviopecProductNav ? [AVIOPEC_PRODUCT_NAV] : NAV_SECTIONS;
+  if (simVisible) return source;
+  return source
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.simulated),
+    }))
+    .filter((section) => section.items.length);
 }
 
 export function isSimulatedWorkspace(id) {
@@ -118,9 +147,6 @@ export function setSimWorkspacesVisible(visible) {
 export function getSimWorkspacesVisible() {
   return simWorkspacesVisible;
 }
-
-/** Called by AVIOPEC ops; product-nav swap stays in the uncommitted UX pass. */
-export function setAviopecProductNav(_enabled) {}
 
 export const SHORTCUT_ACTIONS = [
   { id: "palette", label: "Open command palette", keys: "Ctrl/Cmd+K" },

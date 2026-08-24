@@ -29,11 +29,14 @@ import { initializeLogistics } from "./logistics.js";
 import { initializeLibrary } from "./library.js";
 import { initializePersonnel } from "./personnel.js";
 import { initializeTwin } from "./twin.js";
-import { initializeAviopec } from "./aviopec.js";
+import { initializeAviopec, refreshAviopecSession } from "./aviopec.js";
 import { initializeWebSocket } from "./websocket.js";
-import { initializeUx2, setSimWorkspacesVisible } from "./ux2/index.js";
+import { initializeUx2, setSimWorkspacesVisible, getActiveWorkspace } from "./ux2/index.js";
 let currentSession = null;
 let currentContext = null;
+let ux2Started = false;
+const AVIOPEC_DEMO_ORG_ID = "org-aviopec-demo";
+const AVIOPEC_DEMO_SITE_ID = "site-aviopec-yul";
 let latestConnectors = [];
 let selectedDecisionId = null;
 let reauthInProgress = false;
@@ -68,12 +71,15 @@ async function checkHealth(){
 function bindEvents(){
   if (eventsBound) return;
   eventsBound = true;
-  el("incidentSearch").addEventListener("input",renderIncidentList);el("severityFilter").addEventListener("change",renderIncidentList);el("sortFilter").addEventListener("change",renderIncidentList);el("simulateButton").addEventListener("click",simulateIncident);
-  el("incidentList").addEventListener("click",event=>{const card=event.target.closest("[data-incident-id]");if(card)loadIncident(card.dataset.incidentId).then(()=>{updateFusion();updateThreatMatrix()})});
+  const incidentSearch = el("incidentSearch");
+  if (incidentSearch) {
+    incidentSearch.addEventListener("input",renderIncidentList);el("severityFilter")?.addEventListener("change",renderIncidentList);el("sortFilter")?.addEventListener("change",renderIncidentList);el("simulateButton")?.addEventListener("click",simulateIncident);
+    el("incidentList")?.addEventListener("click",event=>{const card=event.target.closest("[data-incident-id]");if(card)loadIncident(card.dataset.incidentId).then(()=>{updateFusion();updateThreatMatrix()})});
+  }
   document.querySelectorAll(".tab").forEach(button=>button.addEventListener("click",()=>showTab(button.dataset.tab)));document.querySelectorAll("[data-action]").forEach(button=>button.addEventListener("click",()=>performOperatorAction(button.dataset.action,addLog)));
-  el("resolveButton").addEventListener("click",resolveSelected);el("reportButton").addEventListener("click",generateSelectedReport);el("copilotButton").addEventListener("click",askCopilot);el("copilotQuestion").addEventListener("keydown",event=>{if(event.key==="Enter")askCopilot()});
-  el("trackingButton").addEventListener("click",()=>toggleTracking(onTrackingTick));el("pauseButton").addEventListener("click",pauseTracking);el("resetTrackButton").addEventListener("click",resetTracking);el("clearLogButton").addEventListener("click",clearLog);
-  el("speedSelect").addEventListener("change",e=>setSimulationSpeed(e.target.value,onTrackingTick));el("airportSelect").addEventListener("change",e=>changeAirport(e.target.value));el("ackButton").addEventListener("click",acknowledgeThreat);el("dismissAlert").addEventListener("click",()=>el("criticalAlert").classList.add("hidden"));el("replaySlider").addEventListener("input",e=>seekReplay(e.target.value,onTrackingTick));el("replayButton").addEventListener("click",()=>{pauseTracking();seekReplay(0,onTrackingTick);});
+  el("resolveButton")?.addEventListener("click",resolveSelected);el("reportButton")?.addEventListener("click",generateSelectedReport);el("copilotButton")?.addEventListener("click",askCopilot);el("copilotQuestion")?.addEventListener("keydown",event=>{if(event.key==="Enter")askCopilot()});
+  el("trackingButton")?.addEventListener("click",()=>toggleTracking(onTrackingTick));el("pauseButton")?.addEventListener("click",pauseTracking);el("resetTrackButton")?.addEventListener("click",resetTracking);el("clearLogButton")?.addEventListener("click",clearLog);
+  el("speedSelect")?.addEventListener("change",e=>setSimulationSpeed(e.target.value,onTrackingTick));el("airportSelect")?.addEventListener("change",e=>changeAirport(e.target.value));el("ackButton")?.addEventListener("click",acknowledgeThreat);el("dismissAlert")?.addEventListener("click",()=>el("criticalAlert").classList.add("hidden"));el("replaySlider")?.addEventListener("input",e=>seekReplay(e.target.value,onTrackingTick));el("replayButton")?.addEventListener("click",()=>{pauseTracking();seekReplay(0,onTrackingTick);});
   document.querySelectorAll("[data-layer]").forEach(x=>x.addEventListener("change",()=>toggleLayer(x.dataset.layer,x.checked)));
   const organizationSelect = el("organizationSelect");
   if (organizationSelect) {
@@ -136,6 +142,39 @@ async function loadSessionContext(){
   renderOrgSiteSelectors(currentContext);
 }
 
+async function ensureAviopecDemoContext() {
+  const operator = String(currentSession?.operator || "");
+  if (!operator.startsWith("aviopec-") || !currentContext) return;
+  const orgs = Array.isArray(currentContext.organizations) ? currentContext.organizations : [];
+  const hasDemoOrg = orgs.some((item) => item.organization_id === AVIOPEC_DEMO_ORG_ID);
+  if (!hasDemoOrg) return;
+  const orgId = currentContext.organization?.organization_id;
+  const siteId = currentContext.site?.site_id;
+  if (orgId === AVIOPEC_DEMO_ORG_ID && siteId === AVIOPEC_DEMO_SITE_ID) return;
+  currentContext = await updateSessionContext({
+    organization_id: AVIOPEC_DEMO_ORG_ID,
+    site_id: AVIOPEC_DEMO_SITE_ID,
+  });
+  renderOrgSiteSelectors(currentContext);
+}
+
+function refreshActiveUxWorkspace() {
+  const id = typeof getActiveWorkspace === "function" ? getActiveWorkspace() : "home";
+  import("./ux2/workspaces.js")
+    .then((m) => m.refreshUxWorkspace(id || "home"))
+    .catch(() => {});
+}
+
+function startUx2() {
+  if (!ux2Started) {
+    ux2Started = true;
+    initializeUx2({
+      initial: "home",
+      onNavigate: (id) => showWorkspace(id),
+    });
+  }
+}
+
 async function onOrganizationChange(event){
   const organization_id = event.target.value;
   currentContext = await updateSessionContext({ organization_id });
@@ -143,6 +182,8 @@ async function onOrganizationChange(event){
   try { await refreshEnterpriseAudit(); } catch { /* ignore audit refresh errors */ }
   try { await refreshEnterpriseReports(); } catch { /* ignore report refresh errors */ }
   try { await refreshIntegrations(); } catch { /* ignore connector refresh errors */ }
+  try { await refreshAviopecSession(); } catch { /* ignore aviopec refresh errors */ }
+  refreshActiveUxWorkspace();
 }
 
 async function onSiteChange(event){
@@ -152,6 +193,8 @@ async function onSiteChange(event){
   try { await refreshEnterpriseAudit(); } catch { /* ignore audit refresh errors */ }
   try { await refreshEnterpriseReports(); } catch { /* ignore report refresh errors */ }
   try { await refreshIntegrations(); } catch { /* ignore connector refresh errors */ }
+  try { await refreshAviopecSession(); } catch { /* ignore aviopec refresh errors */ }
+  refreshActiveUxWorkspace();
 }
 
 function setStatusIndicator(dotId, labelId, status, text){
@@ -555,7 +598,11 @@ async function recoverExpiredSession(){
     currentSession = session;
     renderSessionIdentity(session);
     await loadSessionContext();
+    await ensureAviopecDemoContext();
     applyRoleAccess();
+    startUx2();
+    try { await initializeAviopec(); } catch { /* overlay handles auth */ }
+    refreshActiveUxWorkspace();
   } catch {
     // Overlay remains until the operator signs in.
   } finally {
@@ -587,32 +634,42 @@ function applyRoleAccess(){
 }
 
 async function initialize(){
+  const boot = (fn) => {
+    try {
+      fn();
+    } catch (error) {
+      console.error(`Boot step ${fn.name || "anonymous"} failed`, error);
+    }
+  };
   try {
     initializeMap();
   } catch {
     // Command map depends on Leaflet. A CSP/CDN miss must not skip UX2 navigate() binding.
   }
-  bindEvents();
-  initializeMissionOps();
-  initializeCommandCenter();
-  initializeRealtimeConsole();
-  initializeEnterprise();
-  initializeEnterprise8();
-  initializeMaintenance();
-  initializePlanning();
-  initializeLogistics();
-  initializeLibrary();
-  initializePersonnel();
-  initializeTwin();
+  boot(bindEvents);
+  boot(initializeMissionOps);
+  boot(initializeCommandCenter);
+  boot(initializeRealtimeConsole);
+  boot(initializeEnterprise);
+  boot(initializeEnterprise8);
+  boot(initializeMaintenance);
+  boot(initializePlanning);
+  boot(initializeLogistics);
+  boot(initializeLibrary);
+  boot(initializePersonnel);
+  boot(initializeTwin);
+  boot(startUx2);
   await applyPublicAuthConfig();
-  await ensureSession();
-  await loadSessionContext();
-  applyRoleAccess();
-  initializeUx2({
-    initial: "home",
-    onNavigate: (id) => showWorkspace(id),
-  });
-  initializeAviopec();
+  try {
+    await ensureSession();
+    await loadSessionContext();
+    await ensureAviopecDemoContext();
+    applyRoleAccess();
+    await initializeAviopec();
+    refreshActiveUxWorkspace();
+  } catch (error) {
+    console.error("Session bootstrap failed", error);
+  }
   initializeWebSocket();
   updateFusion();
   updateThreatMatrix();

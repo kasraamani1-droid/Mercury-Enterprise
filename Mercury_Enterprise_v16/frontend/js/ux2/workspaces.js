@@ -47,8 +47,8 @@ import { refreshPlanningWorkspace } from "../planning.js";
 import { refreshTechLibraryWorkspace } from "../library.js";
 import { refreshPersonnelWorkspace } from "../personnel.js";
 import { refreshAssetTwinWorkspace } from "../twin.js";
-import { AVIOPEC_LOADERS } from "../aviopec.js";
 import { refreshAdminWorkspace } from "../aviopec-admin.js";
+import { refreshOemWorkspace } from "./oem.js";
 
 function setHtml(id, html) {
   const node = document.getElementById(id);
@@ -189,22 +189,62 @@ export async function refreshHomeWorkspace() {
   );
 }
 
+function aircraftReg(a) {
+  return a?.current_registration || a?.registration || a?.registration_mark || a?.tail_number || a?.id || "";
+}
+
+function enrichAircraftRows(items, findings, facilities) {
+  const facMap = Object.fromEntries(
+    (facilities || []).map((row) => [row.id || row.facility_id, row.name || row.code || row.id || row.facility_id])
+  );
+  const stats = {};
+  for (const finding of findings || []) {
+    const id = finding.aircraft_id;
+    if (!id) continue;
+    if (!stats[id]) stats[id] = { open: 0, inspect: 0, last: "" };
+    const status = String(finding.status || "").toUpperCase();
+    if (!["CLOSED", "CANCELLED"].includes(status)) stats[id].open += 1;
+    if (status === "AWAITING_INSPECTION") stats[id].inspect += 1;
+    const ts = finding.updated_at || finding.created_at || "";
+    if (ts && ts > (stats[id].last || "")) stats[id].last = ts;
+  }
+  return items.map((a) => {
+    const id = a.id || "";
+    const rowStats = stats[id] || { open: 0, inspect: 0, last: "" };
+    const facilityId = a.facility_id || a.home_base_site_id || "";
+    return {
+      ...a,
+      registration: aircraftReg(a),
+      manufacturer: a.manufacturer || "",
+      model: a.model || a.model_name || "",
+      facility_name: facMap[facilityId] || facilityId || "",
+      open_findings_count: rowStats.open,
+      awaiting_inspection_count: rowStats.inspect,
+      last_activity: rowStats.last,
+    };
+  });
+}
+
 function renderAircraftTable(items) {
   setHtml(
     "aircraftTableBody",
     items.length
       ? table(
-          ["Registration", "Model", "Status", "Serial", "ID"],
+          ["Registration", "Manufacturer", "Model", "Serial Number", "Facility", "Status", "Open Findings", "Awaiting Inspection", "Last activity"],
           items
             .map((a) => {
-              const reg = a.registration || a.registration_mark || a.tail_number || a.id || "";
+              const reg = a.registration || aircraftReg(a);
               const oid = a.id || "";
               return `<tr class="we-row-open" data-we-open="aircraft:${esc(String(oid))}" data-we-label="${esc(String(reg))}">
-                <td>${esc(reg || "—")}</td>
-                <td>${esc(a.model_name || a.model_id || "—")}</td>
-                <td><span class="mx-chip">${esc(a.status || a.status_code || "—")}</span></td>
-                <td class="mx-mono">${esc(a.serial_number || "—")}</td>
-                <td class="mx-mono">${esc(String(oid))}</td>
+                <td>${esc(reg || "")}</td>
+                <td>${esc(a.manufacturer || "")}</td>
+                <td>${esc(a.model || a.model_name || "")}</td>
+                <td class="mx-mono">${esc(a.serial_number || a.manufacturer_serial || "")}</td>
+                <td>${esc(a.facility_name || a.facility_id || "")}</td>
+                <td><span class="mx-chip">${esc(a.status || a.status_code || "")}</span></td>
+                <td>${esc(String(a.open_findings_count ?? 0))}</td>
+                <td>${esc(String(a.awaiting_inspection_count ?? 0))}</td>
+                <td>${esc(a.last_activity ? String(a.last_activity).replace("T", " ").slice(0, 16) : "No activity")}</td>
               </tr>`;
             })
             .join("")
@@ -214,13 +254,15 @@ function renderAircraftTable(items) {
 }
 
 export async function refreshAircraftWorkspace() {
-  const [res, models, statuses, fleets] = await Promise.all([
+  const [res, models, statuses, fleets, findingsRes, facilitiesRes] = await Promise.all([
     uxFetchFleetAircraft("?limit=100"),
     uxFetchFleetModels(),
     uxFetchFleetStatuses(),
     uxFetchFleets(),
+    softGet("/findings?limit=200"),
+    softGet("/aviopec/facilities"),
   ]);
-  const items = listify(res.data);
+  const items = enrichAircraftRows(listify(res.data), listify(findingsRes.data), listify(facilitiesRes.data));
   const modelOpts = listify(models.data)
     .map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.code || m.id)}</option>`)
     .join("");
@@ -231,19 +273,11 @@ export async function refreshAircraftWorkspace() {
     .concat(listify(fleets.data).map((f) => `<option value="${esc(f.id)}">${esc(f.name || f.code || f.id)}</option>`))
     .join("");
 
-  setHtml(
-    "aircraftControls",
-    `${toolbarHtml("ac", {
-      searchPlaceholder: "Search registration, serial, id…",
-      statuses: [...new Set(items.map((a) => a.status || a.status_code).filter(Boolean))],
-      sorts: [
-        { value: "registration:asc", label: "Registration A–Z" },
-        { value: "registration:desc", label: "Registration Z–A" },
-        { value: "status_code:asc", label: "Status" },
-        { value: "serial_number:asc", label: "Serial" },
-      ],
-    })}
-    <details class="mx-card" style="margin-bottom:12px;padding:12px">
+  const canCreateAircraft = Array.isArray(window.__aviopecGranted)
+    ? window.__aviopecGranted.includes("*") || window.__aviopecGranted.includes("aircraft.create")
+    : false;
+  const registerHtml = canCreateAircraft
+    ? `<details class="mx-card" style="margin-bottom:12px;padding:12px">
       <summary><strong>Register aircraft</strong></summary>
       <form id="aircraftCreateForm" class="mx-stack" style="margin-top:12px;gap:8px">
         <div class="mx-grid mx-grid-3">
@@ -258,7 +292,23 @@ export async function refreshAircraftWorkspace() {
         <button class="mx-btn" type="submit">Create aircraft</button>
         <p class="mx-subtitle" id="aircraftCreateMsg"></p>
       </form>
-    </details>
+    </details>`
+    : "";
+
+  setHtml(
+    "aircraftControls",
+    `${toolbarHtml("ac", {
+      searchPlaceholder: "Search registration, model, manufacturer, serial…",
+      statuses: [...new Set(items.map((a) => a.status || a.status_code).filter(Boolean))],
+      sorts: [
+        { value: "registration:asc", label: "Registration A–Z" },
+        { value: "registration:desc", label: "Registration Z–A" },
+        { value: "manufacturer:asc", label: "Manufacturer" },
+        { value: "status_code:asc", label: "Status" },
+        { value: "serial_number:asc", label: "Serial" },
+      ],
+    })}
+    ${registerHtml}
     <div id="aircraftTableBody">${res.ok ? "" : `<div class="mx-empty">${esc(res.error || "Fleet API unavailable")}</div>`}</div>`
   );
 
@@ -373,7 +423,7 @@ export async function refreshWorkOrdersWorkspace() {
       </select>
       <select class="mx-input" id="woAircraft" style="max-width:220px">
         <option value="">All aircraft</option>
-        ${aircraft.map((a) => `<option value="${esc(a.id)}">${esc(a.registration || a.registration_mark || a.id)}</option>`).join("")}
+        ${aircraft.map((a) => `<option value="${esc(a.id)}">${esc(aircraftReg(a))}</option>`).join("")}
       </select>
     </div>
     ${
@@ -383,7 +433,7 @@ export async function refreshWorkOrdersWorkspace() {
       <form id="woCreateForm" class="mx-stack" style="margin-top:12px;gap:8px">
         <div class="mx-grid mx-grid-2">
           <label class="mx-field">Aircraft<select class="mx-input" name="aircraft_id" required>
-            ${aircraft.map((a) => `<option value="${esc(a.id)}">${esc(a.registration || a.registration_mark || a.id)}</option>`).join("") || "<option value=''>No aircraft</option>"}
+            ${aircraft.map((a) => `<option value="${esc(a.id)}">${esc(aircraftReg(a))}</option>`).join("") || "<option value=''>No aircraft</option>"}
           </select></label>
           <label class="mx-field">Priority<select class="mx-input" name="priority"><option value="normal">normal</option><option value="high">high</option><option value="low">low</option><option value="critical">critical</option></select></label>
         </div>
@@ -478,7 +528,7 @@ export async function refreshLogbookWorkspace() {
   const res = await uxFetchLogbook(query);
   const items = listify(res.data);
   const options = [`<option value="">All aircraft in session org</option>`]
-    .concat(aircraft.map((a) => `<option value="${esc(a.id)}"${selected === a.id ? " selected" : ""}>${esc(a.registration || a.registration_mark || a.id)}</option>`))
+    .concat(aircraft.map((a) => `<option value="${esc(a.id)}"${selected === a.id ? " selected" : ""}>${esc(aircraftReg(a))}</option>`))
     .join("");
   setHtml(
     "logbookTimeline",
@@ -807,20 +857,7 @@ export async function refreshApprovalsWorkspace() {
   });
 }
 
-export async function refreshOemWorkspace() {
-  const res = await softGet("/oem/manufacturers");
-  const items = listify(res.data);
-  setHtml(
-    "oemBoard",
-    res.ok
-      ? rowsFrom(
-          items,
-          (m) =>
-            `<article class="mx-card"><div class="mx-label">OEM</div><div class="mx-title" style="font-size:16px">${esc(m.name || m.code)}</div><p class="mx-subtitle">${esc(m.description || "Manufacturer readiness catalog — not a full OEM portal.")}</p><span class="mx-mono">${esc(m.code || m.id || "")}</span></article>`
-        ) || `<div class="mx-empty">No manufacturers seeded.</div>`
-      : `<div class="mx-empty">${esc(res.error || "OEM API unavailable")}</div>`
-  );
-}
+export { refreshOemWorkspace };
 
 const LOADERS = {
   home: refreshHomeWorkspace,
@@ -842,12 +879,18 @@ const LOADERS = {
   techLibrary: refreshTechLibraryWorkspace,
   personnel: refreshPersonnelWorkspace,
   oem: refreshOemWorkspace,
-  ...AVIOPEC_LOADERS,
   aviopecAdmin: refreshAdminWorkspace,
 };
 
-export function refreshUxWorkspace(id) {
-  const loader = LOADERS[id];
-  if (loader) return loader();
+export async function refreshUxWorkspace(id, extra) {
+  const local = LOADERS[id];
+  if (local) return local(extra);
+  try {
+    const { AVIOPEC_LOADERS } = await import("../aviopec.js");
+    const loader = AVIOPEC_LOADERS?.[id];
+    if (loader) return loader();
+  } catch (error) {
+    console.error("AVIOPEC workspace loader failed", error);
+  }
   return Promise.resolve();
 }

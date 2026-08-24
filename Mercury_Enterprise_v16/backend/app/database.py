@@ -515,6 +515,35 @@ def ensure_schema() -> None:
             if "facility_id" not in auth_columns:
                 connection.execute(text("ALTER TABLE personnel_authorizations ADD COLUMN facility_id VARCHAR(80)"))
 
+        oem_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(oem_manufacturers)")).fetchall()
+        }
+        if oem_columns:
+            for col, statement in (
+                ("description", "ALTER TABLE oem_manufacturers ADD COLUMN description TEXT NOT NULL DEFAULT ''"),
+                (
+                    "integration_status",
+                    "ALTER TABLE oem_manufacturers ADD COLUMN integration_status VARCHAR(40) NOT NULL DEFAULT 'CATALOG_ONLY'",
+                ),
+                ("website_url", "ALTER TABLE oem_manufacturers ADD COLUMN website_url VARCHAR(500) NOT NULL DEFAULT ''"),
+                ("fleet_manufacturer_id", "ALTER TABLE oem_manufacturers ADD COLUMN fleet_manufacturer_id VARCHAR(80)"),
+                ("products_json", "ALTER TABLE oem_manufacturers ADD COLUMN products_json TEXT NOT NULL DEFAULT '[]'"),
+            ):
+                if col not in oem_columns:
+                    connection.execute(text(statement))
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_oem_manufacturers_integration_status "
+                    "ON oem_manufacturers (integration_status)"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_oem_manufacturers_fleet_manufacturer_id "
+                    "ON oem_manufacturers (fleet_manufacturer_id)"
+                )
+            )
+
         for statement in (
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_ops_inspection_one_submitted "
             "ON ops_inspection_cycles (work_item_id) WHERE status = 'SUBMITTED'",

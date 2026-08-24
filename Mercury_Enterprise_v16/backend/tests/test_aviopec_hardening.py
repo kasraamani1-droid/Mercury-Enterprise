@@ -118,8 +118,11 @@ def test_role_permission_defaults_are_granular():
     assert "attachment.add" in tech
     assert "finding.view" in tech
     assert "finding.create" in tech
+    assert "oem.view" in tech
+    assert "oem.read" in tech
     assert "finding.assign" not in tech
     assert "inspection.accept" not in tech
+    assert "oem.manage" not in tech
 
     login("aviopec-inspector")
     inspector = client.get("/api/v1/ops/me").json()["permissions"]
@@ -127,6 +130,8 @@ def test_role_permission_defaults_are_granular():
     assert "inspection.view" in inspector
     assert "finding.view" in inspector
     assert "work.sign" not in inspector
+    assert "oem.view" in inspector
+    assert "oem.manage" not in inspector
 
     login("aviopec-viewer")
     viewer = client.get("/api/v1/ops/me").json()["permissions"]
