@@ -54,7 +54,7 @@ WORK_ITEM_TRANSITIONS: dict[str, frozenset[str]] = {
     "CLOSED": frozenset(),
 }
 
-INSPECTION_STATUSES = frozenset({"SUBMITTED", "ACCEPTED", "REJECTED"})
+INSPECTION_STATUSES = frozenset({"SUBMITTED", "ACCEPTED", "REJECTED", "CANCELLED"})
 
 PRIORITIES = frozenset({"LOW", "NORMAL", "HIGH", "CRITICAL", "AOG"})
 SEVERITIES = frozenset({"MINOR", "MAJOR", "CRITICAL"})
@@ -180,6 +180,7 @@ ALL_OPS_PERMISSIONS = frozenset(
     }
 )
 
+# Line technicians may raise defects when finding.create is granted. Gate by permission, not role name.
 TECHNICIAN_PERMS = frozenset(
     {
         PERM_FINDING_READ,

@@ -620,8 +620,8 @@ async function initialize(){
   await loadDashboardSummary();
   await loadIncidents();
   import("./ux2/workspaces.js").then((m) => m.refreshHomeWorkspace()).catch(() => {});
-  setInterval(checkHealth,5000);
+  setInterval(checkHealth,15000);
   setInterval(loadDashboardSummary,15000);
-  setInterval(loadIncidents,10000);
+  setInterval(loadIncidents,15000);
 }
 initialize();

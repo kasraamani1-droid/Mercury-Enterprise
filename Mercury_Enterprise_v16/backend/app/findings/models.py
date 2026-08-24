@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -41,6 +41,23 @@ class AviopecNumberingRule(Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "entity_type", name="uq_aviopec_numbering_org_entity"),
     )
+
+
+class AviopecIdempotencyKey(Base):
+    """Stores client Idempotency-Key values so duplicate POSTs replay the original resource."""
+
+    __tablename__ = "aviopec_idempotency_keys"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
+    organization_id: Mapped[str] = mapped_column(String(80), index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(120))
+    method: Mapped[str] = mapped_column(String(10), default="POST")
+    path: Mapped[str] = mapped_column(String(200), default="")
+    resource_type: Mapped[str] = mapped_column(String(40), default="finding")
+    resource_id: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+    __table_args__ = (UniqueConstraint("organization_id", "idempotency_key", name="uq_aviopec_idempotency_org_key"),)
 
 
 class AviopecProfile(Base):
@@ -277,7 +294,10 @@ class OpsSignature(Base):
     authorization_snapshot: Mapped[str] = mapped_column(String(400), default="")
     signed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
 
-    __table_args__ = (Index("ix_ops_signatures_target", "organization_id", "purpose", "work_item_id"),)
+    __table_args__ = (
+        Index("ix_ops_signatures_target", "organization_id", "purpose", "work_item_id"),
+        UniqueConstraint("work_item_id", "purpose", "record_revision", name="uq_ops_signature_work_purpose_rev"),
+    )
 
 
 class InspectionCycle(Base):
@@ -304,6 +324,13 @@ class InspectionCycle(Base):
     __table_args__ = (
         UniqueConstraint("work_item_id", "cycle_number", name="uq_ops_inspection_work_cycle"),
         Index("ix_ops_inspections_org_status", "organization_id", "status"),
+        Index(
+            "uq_ops_inspection_one_submitted",
+            "work_item_id",
+            unique=True,
+            sqlite_where=text("status = 'SUBMITTED'"),
+            postgresql_where=text("status = 'SUBMITTED'"),
+        ),
     )
 
 

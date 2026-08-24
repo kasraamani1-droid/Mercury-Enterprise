@@ -117,6 +117,7 @@ def test_role_permission_defaults_are_granular():
     assert "reference.add" in tech
     assert "attachment.add" in tech
     assert "finding.view" in tech
+    assert "finding.create" in tech
     assert "finding.assign" not in tech
     assert "inspection.accept" not in tech
 

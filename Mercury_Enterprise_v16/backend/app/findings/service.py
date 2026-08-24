@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..aviopec.eligibility import PersonnelEligibility, independent_inspection_required
@@ -73,6 +73,7 @@ from .constants import (
 )
 from .events import EventRecorder, dumps
 from .models import (
+    AviopecIdempotencyKey,
     Finding,
     FindingTransition,
     InspectionCycle,
@@ -127,6 +128,11 @@ from .workflow import assert_work_transition
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _is_busy_db(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "database is locked" in text or "deadlock" in text or "database locked" in text
 
 
 def _truthy(value: str | bool | None) -> bool:
@@ -462,6 +468,36 @@ class FindingsService:
             raise HTTPException(status_code=404, detail="Work item not found")
         return row
 
+    def _lock_finding_work(self, work_item_id: str, session: dict[str, Any]) -> tuple[WorkItem, Finding]:
+        try:
+            item = self._get_scoped_work(work_item_id, session, for_update=True)
+            finding = self._get_scoped_finding(item.finding_id, session, for_update=True)
+            now = _utcnow()
+            finding.updated_at = now
+            item.updated_at = now
+            self.repo.flush()
+            self.repo.refresh(item)
+            self.repo.refresh(finding)
+            return item, finding
+        except OperationalError as exc:
+            self.repo.rollback()
+            if _is_busy_db(exc):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This finding is already processing a controlled action. Retry the same request.",
+                ) from None
+            raise
+
+    def _cancel_stale_submitted_cycles(self, finding: Finding, *, keep_id: str | None, now: datetime, note: str) -> None:
+        rows = self.repo.list_inspections(organization_id=finding.organization_id, finding_id=finding.id)
+        for row in rows:
+            if row.status != "SUBMITTED" or (keep_id and row.id == keep_id):
+                continue
+            row.status = "CANCELLED"
+            row.decided_at = now
+            extra = note.strip()
+            row.notes = f"{(row.notes or '').strip()} {extra}".strip()
+
     def _get_scoped_action(self, action_id: str, session: dict[str, Any]) -> MaintenanceAction:
         org_id = self._org_id(session)
         row = self.repo.get_action(action_id)
@@ -601,9 +637,18 @@ class FindingsService:
         rows = self.repo.list_findings(organization_id=org_id, **filters)
         return [self.finding_out(r) for r in rows]
 
-    def create_finding(self, payload: FindingCreate, session: dict[str, Any]) -> FindingOut:
+    def create_finding(
+        self, payload: FindingCreate, session: dict[str, Any], *, idempotency_key: str | None = None
+    ) -> FindingOut:
         self.authz.require(session, PERM_FINDING_CREATE)
         org_id = self._org_id(session)
+        key = (idempotency_key or "").strip()
+        if key:
+            stored = self.repo.get_idempotency(org_id, key)
+            if stored and stored.resource_id:
+                existing = self.repo.get_finding(stored.resource_id)
+                if existing is not None and existing.organization_id == org_id:
+                    return self.finding_out(existing)
         facility_id = (payload.facility_id or str(session.get("site_id") or "")).strip()
         if not facility_id:
             raise HTTPException(status_code=400, detail="facility_id is required")
@@ -705,12 +750,29 @@ class FindingsService:
                     self._maybe_aircraft_status(
                         finding, session, status_code="in_maintenance", summary="Aircraft in maintenance from finding"
                     )
+                if key:
+                    self.repo.add(
+                        AviopecIdempotencyKey(
+                            organization_id=org_id,
+                            idempotency_key=key[:120],
+                            method="POST",
+                            path="/api/v1/findings",
+                            resource_type="finding",
+                            resource_id=finding.id,
+                        )
+                    )
                 self.repo.commit()
                 self.repo.refresh(finding)
                 return self.finding_out(finding)
             except IntegrityError as exc:
                 last_error = exc
                 self.repo.rollback()
+                if key:
+                    stored = self.repo.get_idempotency(org_id, key)
+                    if stored and stored.resource_id:
+                        existing = self.repo.get_finding(stored.resource_id)
+                        if existing is not None and existing.organization_id == org_id:
+                            return self.finding_out(existing)
         raise HTTPException(status_code=409, detail="Finding number already exists") from last_error
 
     def get_finding(self, finding_id: str, session: dict[str, Any]) -> FindingDetailOut:
@@ -806,12 +868,17 @@ class FindingsService:
     def assign_finding(self, finding_id: str, payload: FindingAssignRequest, session: dict[str, Any]) -> FindingOut:
         self.authz.require(session, PERM_FINDING_ASSIGN)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
+        finding.updated_at = _utcnow()
+        self.repo.flush()
+        self.repo.refresh(finding)
         self._assert_mutable(finding)
         if finding.status not in {"OPEN", "ASSIGNED", "REOPENED"}:
             raise HTTPException(status_code=409, detail="Finding cannot be assigned in its current status")
         user = payload.assigned_user.strip()
         previous_assignee = finding.assigned_user
         was_open = finding.status in {"OPEN", "REOPENED"}
+        if not was_open and previous_assignee == user:
+            return self.finding_out(finding)
         finding.assigned_user = user
         finding.assigned_team = payload.assigned_team or finding.assigned_team
         if was_open:
@@ -889,12 +956,13 @@ class FindingsService:
 
     def start_work(self, work_item_id: str, payload: WorkItemStartRequest, session: dict[str, Any]) -> WorkItemOut:
         self.authz.require(session, PERM_WORK_PERFORM)
-        item = self._get_scoped_work(work_item_id, session, for_update=True)
-        finding = self._get_scoped_finding(item.finding_id, session, for_update=True)
+        item, finding = self._lock_finding_work(work_item_id, session)
         self._assert_mutable(finding)
+        started_now = False
         if item.status == "REJECTED":
             assert_work_transition("REJECTED", "IN_PROGRESS")
             item.status = "IN_PROGRESS"
+            started_now = True
             if finding.status == "REJECTED":
                 self._transition_finding(finding, "REWORK", session, reason="corrective work started")
         elif item.status in {"OPEN", "ASSIGNED"}:
@@ -903,6 +971,7 @@ class FindingsService:
             else:
                 assert_work_transition("ASSIGNED", "IN_PROGRESS")
             item.status = "IN_PROGRESS"
+            started_now = True
             if finding.status == "OPEN":
                 self._transition_finding(finding, "ASSIGNED", session, reason="work started")
                 self._transition_finding(finding, "IN_WORK", session, reason="work started")
@@ -915,19 +984,20 @@ class FindingsService:
         item.assigned_user = item.assigned_user or str(session.get("operator") or "")
         item.updated_at = _utcnow()
         finding.assigned_user = finding.assigned_user or item.assigned_user
-        self._maybe_aircraft_status(
-            finding, session, status_code="in_maintenance", summary="Work started — aircraft in maintenance"
-        )
-        self.events.emit(
-            session=session,
-            event_type=EVENT_WORK_STARTED,
-            entity_type="work_item",
-            entity_id=item.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Work started on {finding.finding_number}",
-            metadata={"notes": payload.notes},
-        )
+        if started_now:
+            self._maybe_aircraft_status(
+                finding, session, status_code="in_maintenance", summary="Work started — aircraft in maintenance"
+            )
+            self.events.emit(
+                session=session,
+                event_type=EVENT_WORK_STARTED,
+                entity_type="work_item",
+                entity_id=item.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Work started on {finding.finding_number}",
+                metadata={"notes": payload.notes},
+            )
         self.repo.commit()
         self.repo.refresh(item)
         return self.work_out(item)
@@ -937,6 +1007,8 @@ class FindingsService:
         item = self._get_scoped_work(work_item_id, session, for_update=True)
         finding = self._get_scoped_finding(item.finding_id, session)
         self._assert_mutable(finding)
+        if item.status == "COMPLETED":
+            return self.work_out(item)
         if item.status not in {"IN_PROGRESS"}:
             raise HTTPException(status_code=409, detail="Work item must be in progress to complete")
         assert_work_transition("IN_PROGRESS", "COMPLETED")
@@ -989,6 +1061,17 @@ class FindingsService:
         if item.status not in {"IN_PROGRESS", "ASSIGNED", "REJECTED", "COMPLETED", "BLOCKED"}:
             raise HTTPException(status_code=409, detail="Cannot record maintenance action in this status")
         now = payload.performed_at or _utcnow()
+        description = payload.action_description.strip()
+        actor = str(session.get("operator") or "")
+        for existing in self.repo.list_actions(organization_id=finding.organization_id, work_item_id=item.id):
+            created = existing.created_at or existing.performed_at
+            if (
+                existing.technician_username == actor
+                and existing.action_description == description
+                and created is not None
+                and abs((now - created).total_seconds()) <= 8
+            ):
+                return self.action_out(existing)
         action = MaintenanceAction(
             id=uid(),
             organization_id=finding.organization_id,
@@ -1131,9 +1214,22 @@ class FindingsService:
         self.authz.require(session, PERM_WORK_SIGN)
         if not payload.confirm:
             raise HTTPException(status_code=400, detail="Sign-off requires confirm=true")
-        item = self._get_scoped_work(work_item_id, session, for_update=True)
-        finding = self._get_scoped_finding(item.finding_id, session, for_update=True)
+        item, finding = self._lock_finding_work(work_item_id, session)
         self._assert_mutable(finding)
+        if item.status in {"AWAITING_INSPECTION", "CLOSED"} or finding.status in {"AWAITING_INSPECTION", "CLOSED"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Work item is already signed and awaiting inspection"
+                if finding.status != "CLOSED"
+                else "Finding is already closed",
+            )
+        pending = self.repo.list_inspections(
+            organization_id=finding.organization_id, work_item_id=item.id, status="SUBMITTED"
+        )
+        if pending:
+            raise HTTPException(status_code=409, detail="Work item is already awaiting inspection")
+        if finding.status not in {"IN_WORK", "REWORK"}:
+            raise HTTPException(status_code=409, detail="Finding is not eligible for technician sign-off")
         if item.status == "IN_PROGRESS":
             assert_work_transition("IN_PROGRESS", "COMPLETED")
             item.status = "COMPLETED"
@@ -1188,49 +1284,58 @@ class FindingsService:
             authorization_snapshot=snapshot.as_text(),
             signed_at=now,
         )
-        self.repo.add(signature)
-        self.repo.flush()
-        item.sign_revision = revision
-        item.status = "AWAITING_INSPECTION"
-        item.updated_at = now
-        cycle = InspectionCycle(
-            organization_id=finding.organization_id,
-            finding_id=finding.id,
-            work_item_id=item.id,
-            cycle_number=self.repo.next_inspection_cycle(item.id),
-            status="SUBMITTED",
-            technician_signature_id=signature.id,
-            submitted_at=now,
-        )
-        self.repo.add(cycle)
-        self.repo.flush()
-        if finding.status in {"IN_WORK", "REWORK"}:
+        try:
+            self.repo.add(signature)
+            self.repo.flush()
+            item.sign_revision = revision
+            item.status = "AWAITING_INSPECTION"
+            item.updated_at = now
+            cycle = InspectionCycle(
+                organization_id=finding.organization_id,
+                finding_id=finding.id,
+                work_item_id=item.id,
+                cycle_number=self.repo.next_inspection_cycle(item.id),
+                status="SUBMITTED",
+                technician_signature_id=signature.id,
+                submitted_at=now,
+            )
+            self.repo.add(cycle)
+            self.repo.flush()
             self._transition_finding(finding, "AWAITING_INSPECTION", session, reason="technician signed")
-        elif finding.status != "AWAITING_INSPECTION":
-            raise HTTPException(status_code=409, detail="Finding is not eligible for inspection submission")
-        self._maybe_aircraft_status(
-            finding, session, status_code="awaiting_inspection", summary="Submitted to quality"
-        )
-        self.events.emit(
-            session=session,
-            event_type=EVENT_TECHNICIAN_SIGNED,
-            entity_type="signature",
-            entity_id=signature.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Technician signed {finding.finding_number} revision {revision}",
-            after={"revision": revision, "hash": signature.signature_hash},
-        )
-        self.events.emit(
-            session=session,
-            event_type=EVENT_INSPECTION_SUBMITTED,
-            entity_type="inspection",
-            entity_id=cycle.id,
-            finding_id=finding.id,
-            aircraft_id=finding.aircraft_id,
-            summary=f"Submitted to quality — cycle {cycle.cycle_number}",
-        )
-        self.repo.commit()
+            self._maybe_aircraft_status(
+                finding, session, status_code="awaiting_inspection", summary="Submitted to quality"
+            )
+            self.events.emit(
+                session=session,
+                event_type=EVENT_TECHNICIAN_SIGNED,
+                entity_type="signature",
+                entity_id=signature.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Technician signed {finding.finding_number} revision {revision}",
+                after={"revision": revision, "hash": signature.signature_hash},
+            )
+            self.events.emit(
+                session=session,
+                event_type=EVENT_INSPECTION_SUBMITTED,
+                entity_type="inspection",
+                entity_id=cycle.id,
+                finding_id=finding.id,
+                aircraft_id=finding.aircraft_id,
+                summary=f"Submitted to quality — cycle {cycle.cycle_number}",
+            )
+            self.repo.commit()
+        except IntegrityError:
+            self.repo.rollback()
+            raise HTTPException(status_code=409, detail="Work item is already awaiting inspection") from None
+        except OperationalError as exc:
+            self.repo.rollback()
+            if _is_busy_db(exc):
+                raise HTTPException(status_code=409, detail="Work item is already awaiting inspection") from None
+            raise
+        except IllegalFindingTransition:
+            self.repo.rollback()
+            raise HTTPException(status_code=409, detail="Finding is not eligible for technician sign-off") from None
         self.repo.refresh(signature)
         return self.sig_out(signature)
 
@@ -1255,15 +1360,36 @@ class FindingsService:
         if not accept and not (payload.rejection_reason or "").strip():
             raise HTTPException(status_code=400, detail="Rejection reason is required")
         org_id = self._org_id(session)
-        cycle = self.repo.get_inspection(inspection_id, for_update=True)
+        try:
+            cycle = self.repo.get_inspection(inspection_id, for_update=True)
+        except OperationalError as exc:
+            self.repo.rollback()
+            if _is_busy_db(exc):
+                decided = self.repo.get_inspection(inspection_id)
+                if decided is not None and decided.organization_id == org_id:
+                    if accept and decided.status == "ACCEPTED":
+                        return self.inspection_out(decided)
+                    if not accept and decided.status == "REJECTED":
+                        return self.inspection_out(decided)
+                raise HTTPException(
+                    status_code=409,
+                    detail="Inspection decision is already in progress. Retry the same request.",
+                ) from None
+            raise
         if cycle is None or cycle.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Inspection not found")
         perm = PERM_INSPECTION_ACCEPT if accept else PERM_INSPECTION_REJECT
         self.authz.require(session, perm)
+        item, finding = self._lock_finding_work(cycle.work_item_id, session)
+        self.repo.refresh(cycle)
+        if cycle.finding_id != finding.id:
+            raise HTTPException(status_code=404, detail="Inspection not found")
+        if accept and cycle.status == "ACCEPTED":
+            return self.inspection_out(cycle)
+        if not accept and cycle.status == "REJECTED":
+            return self.inspection_out(cycle)
         if cycle.status != "SUBMITTED":
             raise HTTPException(status_code=409, detail="Inspection cycle is not pending")
-        item = self._get_scoped_work(cycle.work_item_id, session, for_update=True)
-        finding = self._get_scoped_finding(cycle.finding_id, session, for_update=True)
         if finding.status != "AWAITING_INSPECTION":
             raise HTTPException(status_code=409, detail="Finding is not awaiting inspection")
         actor = str(session.get("operator") or "")
@@ -1311,62 +1437,82 @@ class FindingsService:
             authorization_snapshot=snapshot.as_text(),
             signed_at=now,
         )
-        self.repo.add(signature)
-        self.repo.flush()
-        cycle.inspector_username = actor
-        cycle.inspector_name_snapshot = snapshot.display_name or self._actor_name(session)
-        cycle.inspector_employee_number = snapshot.employee_number or self._employee_number(session)
-        cycle.inspector_signature_id = signature.id
-        cycle.notes = payload.notes or ""
-        cycle.decided_at = now
-        if accept:
-            cycle.status = "ACCEPTED"
-            item.status = "CLOSED"
-            item.updated_at = now
-            self.events.emit(
-                session=session,
-                event_type=EVENT_INSPECTION_ACCEPTED,
-                entity_type="inspection",
-                entity_id=cycle.id,
-                finding_id=finding.id,
-                aircraft_id=finding.aircraft_id,
-                summary=f"Inspection accepted for {finding.finding_number} cycle {cycle.cycle_number}",
-            )
-            remaining = [
-                w
-                for w in self.repo.list_work_items(organization_id=org_id, finding_id=finding.id, limit=50)
-                if w.id != item.id and w.status not in {"CLOSED"}
-            ]
-            if remaining:
-                # stay awaiting until remaining items complete
-                finding.updated_at = now
-            else:
-                self._close_finding(
+        try:
+            self.repo.add(signature)
+            self.repo.flush()
+            cycle.inspector_username = actor
+            cycle.inspector_name_snapshot = snapshot.display_name or self._actor_name(session)
+            cycle.inspector_employee_number = snapshot.employee_number or self._employee_number(session)
+            cycle.inspector_signature_id = signature.id
+            cycle.notes = payload.notes or ""
+            cycle.decided_at = now
+            if accept:
+                cycle.status = "ACCEPTED"
+                item.status = "CLOSED"
+                item.updated_at = now
+                self._cancel_stale_submitted_cycles(
                     finding,
-                    session,
-                    statement=f"Closed after accepted inspection cycle {cycle.cycle_number}.",
-                    skip_gate=True,
+                    keep_id=cycle.id,
+                    now=now,
+                    note="Cancelled because a later inspection cycle was accepted.",
                 )
-        else:
-            cycle.status = "REJECTED"
-            cycle.rejection_reason = payload.rejection_reason.strip()
-            item.status = "REJECTED"
-            item.updated_at = now
-            if finding.status == "AWAITING_INSPECTION":
-                self._transition_finding(
-                    finding, "REJECTED", session, reason=cycle.rejection_reason
+                self.events.emit(
+                    session=session,
+                    event_type=EVENT_INSPECTION_ACCEPTED,
+                    entity_type="inspection",
+                    entity_id=cycle.id,
+                    finding_id=finding.id,
+                    aircraft_id=finding.aircraft_id,
+                    summary=f"Inspection accepted for {finding.finding_number} cycle {cycle.cycle_number}",
                 )
-            self.events.emit(
-                session=session,
-                event_type=EVENT_INSPECTION_REJECTED,
-                entity_type="inspection",
-                entity_id=cycle.id,
-                finding_id=finding.id,
-                aircraft_id=finding.aircraft_id,
-                summary=f"Inspection rejected for {finding.finding_number} cycle {cycle.cycle_number}",
-                metadata={"reason": cycle.rejection_reason},
-            )
-        self.repo.commit()
+                remaining = [
+                    w
+                    for w in self.repo.list_work_items(organization_id=org_id, finding_id=finding.id, limit=50)
+                    if w.id != item.id and w.status not in {"CLOSED"}
+                ]
+                if remaining:
+                    finding.updated_at = now
+                else:
+                    self._close_finding(
+                        finding,
+                        session,
+                        statement=f"Closed after accepted inspection cycle {cycle.cycle_number}.",
+                        skip_gate=True,
+                    )
+            else:
+                cycle.status = "REJECTED"
+                cycle.rejection_reason = payload.rejection_reason.strip()
+                item.status = "REJECTED"
+                item.updated_at = now
+                if finding.status == "AWAITING_INSPECTION":
+                    self._transition_finding(
+                        finding, "REJECTED", session, reason=cycle.rejection_reason
+                    )
+                self.events.emit(
+                    session=session,
+                    event_type=EVENT_INSPECTION_REJECTED,
+                    entity_type="inspection",
+                    entity_id=cycle.id,
+                    finding_id=finding.id,
+                    aircraft_id=finding.aircraft_id,
+                    summary=f"Inspection rejected for {finding.finding_number} cycle {cycle.cycle_number}",
+                    metadata={"reason": cycle.rejection_reason},
+                )
+            self.repo.commit()
+        except (IntegrityError, OperationalError) as exc:
+            self.repo.rollback()
+            decided = self.repo.get_inspection(inspection_id)
+            if decided is not None and decided.organization_id == org_id:
+                if accept and decided.status == "ACCEPTED":
+                    return self.inspection_out(decided)
+                if not accept and decided.status == "REJECTED":
+                    return self.inspection_out(decided)
+            if isinstance(exc, OperationalError) and _is_busy_db(exc):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Inspection decision is already in progress. Retry the same request.",
+                ) from None
+            raise HTTPException(status_code=409, detail="Inspection cycle already decided") from None
         self.repo.refresh(cycle)
         return self.inspection_out(cycle)
 
@@ -1403,6 +1549,12 @@ class FindingsService:
         finding.closure_statement = statement
         finding.immutable = "true"
         finding.updated_at = now
+        self._cancel_stale_submitted_cycles(
+            finding,
+            keep_id=None,
+            now=now,
+            note="Cancelled on finding closure.",
+        )
         snapshot = self._build_record_snapshot(finding, session, statement)
         if is_reclose and existing is not None:
             latest = self.repo.latest_technical_record_revision(finding.id)
@@ -1542,12 +1694,28 @@ class FindingsService:
     def close_finding(self, finding_id: str, payload: FindingCloseRequest, session: dict[str, Any]) -> TechnicalRecordOut:
         self.authz.require(session, PERM_FINDING_CLOSE)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
+        finding.updated_at = _utcnow()
+        self.repo.flush()
+        self.repo.refresh(finding)
         if finding.status == "CLOSED":
             record = self.repo.get_technical_record_for_finding(finding.id)
             if record:
                 return self.record_out(record)
-        self._close_finding(finding, session, statement=payload.closure_statement.strip())
-        self.repo.commit()
+        try:
+            self._close_finding(finding, session, statement=payload.closure_statement.strip())
+            self.repo.commit()
+        except (IntegrityError, OperationalError) as exc:
+            self.repo.rollback()
+            finding = self._get_scoped_finding(finding_id, session)
+            record = self.repo.get_technical_record_for_finding(finding.id)
+            if finding.status == "CLOSED" and record is not None:
+                return self.record_out(record)
+            if isinstance(exc, OperationalError) and _is_busy_db(exc):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Finding close is already in progress. Retry the same request.",
+                ) from None
+            raise HTTPException(status_code=409, detail="Finding is already closed") from None
         record = self.repo.get_technical_record_for_finding(finding.id)
         if record is None:
             raise HTTPException(status_code=500, detail="Technical record was not created")
@@ -1571,6 +1739,9 @@ class FindingsService:
     def reopen_finding(self, finding_id: str, payload: FindingReopenRequest, session: dict[str, Any]) -> FindingOut:
         self.authz.require(session, PERM_FINDING_REOPEN)
         finding = self._get_scoped_finding(finding_id, session, for_update=True)
+        finding.updated_at = _utcnow()
+        self.repo.flush()
+        self.repo.refresh(finding)
         if finding.status != "CLOSED":
             raise HTTPException(status_code=409, detail="Only CLOSED findings can be reopened")
         reason = payload.reason.strip()
@@ -1641,6 +1812,20 @@ class FindingsService:
         self.eligibility.require_active_personnel(ctx)
         latest = self.repo.latest_technical_record_revision(row.finding_id)
         revision = int(payload.revision or (latest.revision if latest is not None else 1))
+        actor = str(session.get("operator") or "")
+        field_path = payload.field_path or "notes"
+        amended_value = payload.amended_value.strip()
+        now = _utcnow()
+        for existing in self.repo.list_amendments(row.id):
+            if (
+                existing.actor_username == actor
+                and existing.field_path == field_path
+                and existing.amended_value == amended_value
+                and existing.reason == reason
+                and existing.occurred_at is not None
+                and abs((now - existing.occurred_at).total_seconds()) <= 8
+            ):
+                return self.record_out(row)
         original = ""
         try:
             snapshot = json.loads(row.snapshot_json or "{}")
@@ -1653,13 +1838,13 @@ class FindingsService:
             technical_record_id=row.id,
             finding_id=row.finding_id,
             revision=revision,
-            field_path=payload.field_path or "notes",
+            field_path=field_path,
             original_value=original[:8000],
-            amended_value=payload.amended_value.strip(),
+            amended_value=amended_value,
             reason=reason,
-            actor_username=str(session.get("operator") or ""),
+            actor_username=actor,
             actor_user_id=str(session.get("user_id") or ctx.user_id or ""),
-            occurred_at=_utcnow(),
+            occurred_at=now,
         )
         self.repo.add(amendment)
         self.repo.flush()

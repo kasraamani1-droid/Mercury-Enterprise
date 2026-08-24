@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..shared import clamp_page
 from .models import (
+    AviopecIdempotencyKey,
     AviopecInspectionPolicy,
     AviopecNumberingRule,
     AviopecProfile,
@@ -47,6 +48,14 @@ class FindingsRepository:
         self.db.refresh(obj)
 
     # --- numbering / profiles ---
+    def get_idempotency(self, organization_id: str, key: str) -> AviopecIdempotencyKey | None:
+        return self.db.scalar(
+            select(AviopecIdempotencyKey).where(
+                AviopecIdempotencyKey.organization_id == organization_id,
+                AviopecIdempotencyKey.idempotency_key == key,
+            )
+        )
+
     def get_numbering(
         self, organization_id: str, entity_type: str = "finding", *, for_update: bool = False
     ) -> AviopecNumberingRule | None:

@@ -25,6 +25,10 @@ export function toast(message) {
   node.classList.add("show");
   window.setTimeout(() => node.classList.remove("show"), 2200);
 }
+
+export function isUuidLike(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || "").trim());
+}
 export function confidenceAverage(items) {
   const values = items.map(x => Number(x.confidence)).filter(Number.isFinite);
   return values.length ? Math.round(values.reduce((a,b)=>a+b,0)/values.length) : null;

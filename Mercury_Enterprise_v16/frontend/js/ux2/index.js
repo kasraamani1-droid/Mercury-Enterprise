@@ -12,6 +12,7 @@ import {
   openObject,
 } from "../workspace-engine/index.js";
 import { getObjectType } from "../workspace-engine/types.js";
+import { isUuidLike } from "../utils.js";
 
 let navigateImpl = null;
 let openTabs = [];
@@ -62,9 +63,15 @@ function renderSidebar() {
     return `<div class="we-recents"><div class="we-recents-title">${title}</div>${list
       .map((o) => {
         const t = getObjectType(o.type);
-        return `<button type="button" class="ux2-nav-item" data-we-open="${o.key}" data-we-label="${o.label || o.id}">
+        const raw = o.label || o.id;
+        const label = isUuidLike(raw)
+          ? o.type === "opsFinding" || o.type === "finding"
+            ? "Finding"
+            : t?.label || "Object"
+          : raw;
+        return `<button type="button" class="ux2-nav-item" data-we-open="${o.key}" data-we-label="${label}">
           <span class="mx-icon">${t?.icon || "◉"}</span>
-          <span class="label">${o.label || o.id}</span>
+          <span class="label">${label}</span>
         </button>`;
       })
       .join("")}</div>`;
@@ -107,8 +114,14 @@ function renderTabs() {
     .map((s) => {
       const t = getObjectType(s.type);
       const active = location.hash.includes(`/object/${s.type}/`);
+      const raw = s.label || s.id;
+      const label = isUuidLike(raw)
+        ? s.type === "opsFinding" || s.type === "finding"
+          ? "Finding"
+          : t?.label || "Object"
+        : raw;
       return `<button type="button" class="ux2-tab we-object-tab${active ? " active" : ""}" data-object-key="${s.key}">
-        ${t?.icon || "◉"} ${s.label || s.id}
+        ${t?.icon || "◉"} ${label}
         <span class="close" data-close-object="${s.key}" title="Close">×</span>
       </button>`;
     })

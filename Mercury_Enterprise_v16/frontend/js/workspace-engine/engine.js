@@ -20,6 +20,7 @@ import {
   renderTabs,
 } from "./render.js";
 import { toast } from "../utils.js";
+import { isUuidLike } from "../utils.js";
 import { createWorkOrder, createWorkPackage } from "../api.js";
 import { uxAddMarketplaceCart, uxCreateMarketplaceQuote, uxCreateTwin, uxRemoveSerializedComponent } from "../ux2/api.js";
 import { bindConfigurationPanel, configurationMutationCacheKeys, resolveInstallationHoursCycles, sessionCanManageComponents } from "./configuration.js";
@@ -88,6 +89,12 @@ export function getActiveObjectSession() {
   return active;
 }
 
+let opsFindingOpener = null;
+
+export function setOpsFindingOpener(fn) {
+  opsFindingOpener = typeof fn === "function" ? fn : null;
+}
+
 export async function openObject(type, id, options = {}) {
   const typeDef = getObjectType(type);
   if (!typeDef) {
@@ -97,6 +104,10 @@ export async function openObject(type, id, options = {}) {
   const oid = String(id || "").trim();
   if (!oid) {
     toast("Object id required");
+    return null;
+  }
+  if (type === "opsFinding" && opsFindingOpener) {
+    opsFindingOpener(oid, options.label || "");
     return null;
   }
 
@@ -121,12 +132,21 @@ export async function openObject(type, id, options = {}) {
   }
   if (generation !== openGeneration) return null;
 
+  const resolved =
+    type === "opsFinding" || type === "finding"
+      ? record?.finding?.finding_number ||
+        record?.finding_number ||
+        record?.aircraft_registration ||
+        typeDef.resolveLabel?.(record)
+      : typeDef.resolveLabel?.(record);
+  const explicit = String(options.label || "").trim();
+  const usableExplicit = explicit && !isUuidLike(explicit) && !["Finding", "Inspection", "Ops Finding"].includes(explicit);
   const label =
-    options.label ||
-    typeDef.resolveLabel?.(record) ||
+    (usableExplicit ? explicit : "") ||
+    resolved ||
     record.registration ||
-    record.name ||
-    oid;
+    (record.name && !isUuidLike(record.name) ? record.name : "") ||
+    (isUuidLike(oid) ? typeDef.label || "Finding" : oid);
 
   const sessions = getSessions().filter((s) => s.key !== key);
   const session = { key, type, id: oid, label, tab };
@@ -319,6 +339,15 @@ function handleAction(action) {
       return;
     }
     void openObject(target.type, target.id, { refresh: true, label: target.label });
+    return;
+  }
+  if (action === "createFinding") {
+    if (active.type === "aircraft") {
+      window.__aviopecCreateAircraftId = active.id;
+      location.hash = `#/findings?create=${encodeURIComponent(active.id)}`;
+      return;
+    }
+    onAreaNavigate?.("findings");
     return;
   }
   if (action === "createWo") {

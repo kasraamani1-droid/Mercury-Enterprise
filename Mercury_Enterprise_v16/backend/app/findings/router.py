@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime  # workflow-integrity pass: Idempotency-Key on create; sqlite WAL reload
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -107,8 +107,9 @@ def create_finding(
     payload: FindingCreate,
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
-    return _svc(db).create_finding(payload, session)
+    return _svc(db).create_finding(payload, session, idempotency_key=idempotency_key)
 
 
 @router.get("/api/v1/findings/{finding_id}")

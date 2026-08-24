@@ -119,6 +119,9 @@ export function getSimWorkspacesVisible() {
   return simWorkspacesVisible;
 }
 
+/** Called by AVIOPEC ops; product-nav swap stays in the uncommitted UX pass. */
+export function setAviopecProductNav(_enabled) {}
+
 export const SHORTCUT_ACTIONS = [
   { id: "palette", label: "Open command palette", keys: "Ctrl/Cmd+K" },
   { id: "search", label: "Global search", keys: "Ctrl/Cmd+/" },

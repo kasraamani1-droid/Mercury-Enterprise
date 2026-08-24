@@ -221,7 +221,7 @@ def test_engine_kwargs_sqlite_omits_queue_pool_size() -> None:
     assert "pool_size" not in kwargs
     assert "pool_recycle" not in kwargs
     assert kwargs["connect_args"]["check_same_thread"] is False
-    assert kwargs["connect_args"]["timeout"] == 30.0
+    assert kwargs["connect_args"]["timeout"] == 8.0
 
 
 def test_orm_metadata_indexes_constraints_foreign_keys() -> None:
@@ -341,3 +341,12 @@ def test_ensure_schema_skips_pragma_on_non_sqlite() -> None:
     source = (BACKEND_ROOT / "app" / "database.py").read_text(encoding="utf-8")
     assert "if not is_sqlite_url():" in source
     assert "PRAGMA table_info" in source
+    assert "PRAGMA journal_mode=WAL" in source
+    assert "PRAGMA busy_timeout=8000" in source
+
+
+def test_engine_kwargs_postgres_does_not_enable_sqlite_wal() -> None:
+    from app.database import engine_kwargs
+
+    kwargs = engine_kwargs("postgresql+psycopg://mercury:mercury@postgres:5432/mercury")
+    assert kwargs["connect_args"] == {}

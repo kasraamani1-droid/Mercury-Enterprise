@@ -32,8 +32,20 @@ def maybe_dual_write_to_fabric(
         return
     if not organization_id or bus_event_type not in BUS_TO_CATALOG:
         return
+    from ..database import SessionLocal, is_sqlite_url
+
+    # SQLite holds a RESERVED lock for the open domain transaction. Opening a
+    # second SessionLocal here waits until busy_timeout, then fails — and the
+    # caller is still waiting, so Create/Assign appear to hang. PostgreSQL MVCC
+    # does not have this nested-session writer stall. Skip on SQLite only.
+    if is_sqlite_url():
+        logger.debug(
+            "skip event fabric dual-write on sqlite bus_event_type=%s org=%s",
+            bus_event_type,
+            organization_id,
+        )
+        return
     try:
-        from ..database import SessionLocal
         from .service import EventFabricService
 
         db = SessionLocal()

@@ -56,6 +56,16 @@ export function pushRecentObject(entry) {
   return list;
 }
 
+export function relabelObject(key, label) {
+  const text = String(label || "").trim();
+  if (!key || !text || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text)) return;
+  write(
+    RECENT_OBJECTS_KEY,
+    getRecentObjects().map((row) => (row.key === key ? { ...row, label: text } : row))
+  );
+  saveSessions(getSessions().map((row) => (row.key === key ? { ...row, label: text } : row)));
+}
+
 export function getRecentObjects() {
   return read(RECENT_OBJECTS_KEY, []);
 }

@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .core.config import settings
@@ -11,8 +11,9 @@ def is_sqlite_url(url: str | None = None) -> bool:
 
 def engine_connect_args(url: str | None = None) -> dict:
     if is_sqlite_url(url):
-        # timeout is seconds; SQLite default is 5s and AVIOPEC dual-write can exceed it.
-        return {"check_same_thread": False, "timeout": 30.0}
+        # sqlite3 timeout is busy_timeout in seconds. Nested writers used to wait the
+        # full 30s; WAL + skipping nested Event Fabric dual-write removes that hang.
+        return {"check_same_thread": False, "timeout": 8.0}
     return {}
 
 
@@ -33,6 +34,24 @@ def engine_kwargs(url: str | None = None) -> dict:
 
 engine = create_engine(settings.database_url, **engine_kwargs(settings.database_url))
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+@event.listens_for(engine, "connect")
+def _configure_sqlite(dbapi_connection, _connection_record) -> None:
+    """WAL lets dashboard readers proceed while a workflow write is open.
+
+    PostgreSQL connections never hit this path. This is a SQLite file-mode
+    pragma, not a production architecture change.
+    """
+    if not is_sqlite_url():
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=8000")
+    finally:
+        cursor.close()
 
 
 class Base(DeclarativeBase):
@@ -495,3 +514,14 @@ def ensure_schema() -> None:
                 )
             if "facility_id" not in auth_columns:
                 connection.execute(text("ALTER TABLE personnel_authorizations ADD COLUMN facility_id VARCHAR(80)"))
+
+        for statement in (
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_ops_inspection_one_submitted "
+            "ON ops_inspection_cycles (work_item_id) WHERE status = 'SUBMITTED'",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_ops_signature_work_purpose_rev "
+            "ON ops_signatures (work_item_id, purpose, record_revision)",
+        ):
+            try:
+                connection.execute(text(statement))
+            except Exception:
+                pass
