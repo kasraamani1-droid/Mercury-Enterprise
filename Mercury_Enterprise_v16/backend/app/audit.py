@@ -82,6 +82,7 @@ ACTION_MFA_ENROLL = "auth.mfa.enroll"
 ACTION_MFA_VERIFY = "auth.mfa.verify"
 ACTION_MFA_CHALLENGE = "auth.mfa.challenge"
 ACTION_MFA_STEP_UP = "auth.mfa.step_up"
+ACTION_WORKSPACE_CONTEXT_CHANGED = "WORKSPACE_CONTEXT_CHANGED"
 
 
 def list_audit_events(

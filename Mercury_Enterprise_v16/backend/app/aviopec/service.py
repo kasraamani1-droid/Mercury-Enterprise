@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..fleet.schemas import AircraftCreate
 from ..fleet.service import FleetService
 from ..org.models import Membership
-from ..org.schemas import OrganizationCreate, SiteCreate, UserCreate
+from ..org.schemas import MembershipCreate, OrganizationCreate, SiteCreate, UserCreate
 from ..org.service import OrganizationService
 from ..security.authorization import parse_role
 from ..security.operators import operator_store
@@ -244,6 +244,17 @@ class AviopecService:
         )
         self._commit(conflict="Organization already exists")
         self.db.refresh(row)
+        try:
+            self.org.create_membership(
+                MembershipCreate(
+                    username=str(session["operator"]),
+                    organization_id=row.id,
+                    role="Operator",
+                    status="ACTIVE",
+                )
+            )
+        except HTTPException:
+            pass
         return self.organization_out(row)
 
     def list_facilities(self, session: dict[str, Any], organization_id: str | None) -> list[FacilityOut]:
@@ -255,15 +266,12 @@ class AviopecService:
         row = self.org.repo.get_site(facility_id)
         if row is None or row.status != "active":
             raise HTTPException(status_code=404, detail="Facility not found")
-        self.org.assert_resource_visible(
-            username=str(session["operator"]),
-            session_role=str(session["role"]),
-            organization_id=row.organization_id,
-        )
+        if row.organization_id != str(session.get("organization_id") or ""):
+            raise HTTPException(status_code=404, detail="Facility not found")
         return self.facility_out(row)
 
     def create_facility(self, session: dict[str, Any], payload: FacilityCreateIn) -> FacilityOut:
-        org_id = resolve_tenant_org_id(self.org, session, payload.organization_id)
+        org_id = resolve_tenant_org_id(self.org, session, payload.organization_id, allow_admin_create=True)
         facility_id = (payload.facility_id or "").strip() or _slug(payload.code, prefix="fac-")
         created = self.org.create_site(
             SiteCreate(
@@ -326,7 +334,7 @@ class AviopecService:
         return self.user_out(user, organization_id=org_id, membership_role=memberships[0].role)
 
     def create_user(self, session: dict[str, Any], payload: UserCreateIn) -> UserOut:
-        org_id = resolve_tenant_org_id(self.org, session, payload.organization_id)
+        org_id = resolve_tenant_org_id(self.org, session, payload.organization_id, allow_admin_create=True)
         role = parse_role(payload.membership_role).value
         if role not in {"Operator", "Reviewer", "Viewer"}:
             raise HTTPException(
@@ -420,11 +428,8 @@ class AviopecService:
         row = self.fleet.repo.get_aircraft(aircraft_id, with_registrations=True)
         if row is None or row.status != "active":
             raise HTTPException(status_code=404, detail="Aircraft not found")
-        self.org.assert_resource_visible(
-            username=str(session["operator"]),
-            session_role=str(session["role"]),
-            organization_id=row.organization_id,
-        )
+        if row.organization_id != str(session.get("organization_id") or ""):
+            raise HTTPException(status_code=404, detail="Aircraft not found")
         current = next(
             (r for r in row.registrations if r.is_current == "true" and r.status == "active"),
             None,
@@ -480,11 +485,8 @@ class AviopecService:
         row = self.fleet.repo.get_aircraft(aircraft_id, with_registrations=True)
         if row is None or row.status != "active":
             raise HTTPException(status_code=404, detail="Aircraft not found")
-        self.org.assert_resource_visible(
-            username=str(session["operator"]),
-            session_role=str(session["role"]),
-            organization_id=row.organization_id,
-        )
+        if row.organization_id != str(session.get("organization_id") or ""):
+            raise HTTPException(status_code=404, detail="Aircraft not found")
         before = {
             "current_location": getattr(row, "current_location", "") or "",
             "total_time": _float(getattr(row, "total_time", 0)),

@@ -44,15 +44,35 @@ def resolve_tenant_org_id(
     requested_org_id: str | None = None,
     *,
     as_404: bool = False,
+    allow_admin_create: bool = False,
 ) -> str:
-    """Session org, or membership-checked override. Cross-tenant override is 403 (or 404)."""
-    org_id = (requested_org_id or str(session.get("organization_id") or "")).strip()
-    if not org_id:
+    """Session org is authoritative for reads/mutations.
+
+    Platform administrators may supply another organization id only when
+    creating directory objects (facility/user bootstrap). Operational
+    reads still use the active workspace.
+    """
+    session_org = str(session.get("organization_id") or "").strip()
+    if not session_org:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="organization_id required")
+    requested = (requested_org_id or session_org).strip()
     username = str(session.get("operator") or "")
     role = str(session.get("role") or "")
+    if requested != session_org:
+        if allow_admin_create and org.is_platform_admin(username, role):
+            if as_404:
+                org.assert_resource_visible(username=username, session_role=role, organization_id=requested)
+            else:
+                org.assert_org_access(username=username, session_role=role, organization_id=requested)
+            return requested
+        if as_404:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active workspace does not match requested organization",
+        )
     if as_404:
-        org.assert_resource_visible(username=username, session_role=role, organization_id=org_id)
+        org.assert_resource_visible(username=username, session_role=role, organization_id=session_org)
     else:
-        org.assert_org_access(username=username, session_role=role, organization_id=org_id)
-    return org_id
+        org.assert_org_access(username=username, session_role=role, organization_id=session_org)
+    return session_org

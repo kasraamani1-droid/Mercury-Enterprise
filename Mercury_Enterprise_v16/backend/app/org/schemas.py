@@ -139,6 +139,11 @@ class MembershipCreate(BaseModel):
     department_id: str | None = None
     team_id: str | None = None
     notes: str = ""
+    membership_type: str = "COMPANY_EMPLOYEE"
+    workspace_kind: str = "ORGANIZATION"
+    status: str = "ACTIVE"
+    effective_at: datetime | None = None
+    expires_at: datetime | None = None
 
 
 class MembershipOut(BaseModel):
@@ -150,3 +155,9 @@ class MembershipOut(BaseModel):
     department_id: str | None = None
     team_id: str | None = None
     status: str
+    membership_type: str = "COMPANY_EMPLOYEE"
+    workspace_kind: str = "ORGANIZATION"
+    effective_at: datetime | None = None
+    expires_at: datetime | None = None
+    invited_by: str | None = None
+    approved_by: str | None = None

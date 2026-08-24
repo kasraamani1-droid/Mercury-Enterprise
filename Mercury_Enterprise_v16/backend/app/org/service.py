@@ -17,6 +17,18 @@ from ..security.operators import (
     validate_password,
     verify_password,
 )
+from .membership import (
+    MEMBERSHIP_STATUS_ACTIVE,
+    MEMBERSHIP_STATUSES,
+    MEMBERSHIP_TYPE_EMPLOYEE,
+    MEMBERSHIP_TYPES,
+    WORKSPACE_KIND_ORGANIZATION,
+    WORKSPACE_KINDS,
+    canonical_membership_status,
+    deny_inactive_membership,
+    membership_is_operational,
+    pick_operational_membership,
+)
 from .models import Company, Department, Membership, OrgSite, OrgUser, Organization, Team
 from .repository import OrgRepository
 from .schemas import (
@@ -235,18 +247,23 @@ class OrganizationService:
 
             existing = self.repo.list_memberships(username=username, active_only=True)
             existing_orgs = {m.organization_id for m in existing}
+            for membership in existing:
+                if membership.site_id:
+                    membership.site_id = None
+                    membership.updated_at = _utcnow()
+                    pending = True
             for org in targets:
                 if org.id in existing_orgs:
                     continue
-                org_sites = sites_by_org.get(org.id) or []
-                site_id = org_sites[0].id if org_sites else default_site_id
                 self.repo.add_membership(
                     Membership(
                         user_id=user.id,
                         organization_id=org.id,
-                        site_id=site_id,
+                        site_id=None,
                         role=membership_role,
-                        status="active",
+                        status=MEMBERSHIP_STATUS_ACTIVE,
+                        membership_type=MEMBERSHIP_TYPE_EMPLOYEE,
+                        workspace_kind=WORKSPACE_KIND_ORGANIZATION,
                         created_at=_utcnow(),
                         updated_at=_utcnow(),
                     )
@@ -341,6 +358,12 @@ class OrganizationService:
             department_id=row.department_id,
             team_id=row.team_id,
             status=row.status,
+            membership_type=getattr(row, "membership_type", None) or MEMBERSHIP_TYPE_EMPLOYEE,
+            workspace_kind=getattr(row, "workspace_kind", None) or WORKSPACE_KIND_ORGANIZATION,
+            effective_at=getattr(row, "effective_at", None),
+            expires_at=getattr(row, "expires_at", None),
+            invited_by=getattr(row, "invited_by", None),
+            approved_by=getattr(row, "approved_by", None),
         )
 
     # --- access control ---
@@ -356,6 +379,44 @@ class OrganizationService:
 
     def user_memberships(self, username: str) -> list[Membership]:
         return self.repo.list_memberships(username=username, active_only=True)
+
+    def operational_memberships(self, username: str) -> list[Membership]:
+        return [row for row in self.user_memberships(username) if membership_is_operational(row)]
+
+    def membership_for_workspace(
+        self,
+        username: str,
+        organization_id: str,
+        site_id: str | None = None,
+    ) -> Membership | None:
+        return pick_operational_membership(
+            self.user_memberships(username),
+            organization_id=organization_id,
+            site_id=site_id,
+        )
+
+    def assert_workspace_activation(
+        self,
+        *,
+        username: str,
+        organization_id: str,
+        site_id: str | None = None,
+    ) -> Membership:
+        """Operational membership is required to activate a workspace, including platform admins."""
+        org = self.repo.get_organization(organization_id)
+        if org is None or org.status != "active":
+            raise HTTPException(status_code=404, detail="Organization not found")
+        rows = list(self.repo.list_memberships(username=username, organization_id=organization_id))
+        if not rows:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization access denied")
+        chosen = pick_operational_membership(rows, organization_id=organization_id, site_id=None)
+        if chosen is not None:
+            if site_id:
+                self.assert_site_in_org(organization_id=organization_id, site_id=site_id)
+            return chosen
+        latest = max(rows, key=lambda row: row.updated_at or row.created_at)
+        deny_inactive_membership(membership_status=latest.status, expires_at=getattr(latest, "expires_at", None))
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Membership is not active")
 
     def allowed_organization_ids(self, username: str, session_role: str = "") -> set[str] | None:
         """None means all organizations (platform admin)."""
@@ -393,40 +454,51 @@ class OrganizationService:
         return site
 
     def default_context_for_user(self, username: str, login_role: str) -> tuple[str, str]:
+        preferred_order = ("org-aviopec-demo", "org-aviation-east", "org-aviation-west")
+
+        def _rank(organization_id: str) -> int:
+            try:
+                return preferred_order.index(organization_id)
+            except ValueError:
+                return 99
+
+        memberships = sorted(
+            self.operational_memberships(username),
+            key=lambda row: (_rank(row.organization_id), row.created_at or _utcnow()),
+        )
+        for membership in memberships:
+            site_id = membership.site_id
+            if site_id:
+                site = self.repo.get_site(site_id)
+                if site is not None and site.organization_id == membership.organization_id and site.status == "active":
+                    return membership.organization_id, site.id
+            sites = self.repo.list_sites(organization_id=membership.organization_id, active_only=True)
+            if sites:
+                return membership.organization_id, sites[0].id
+
         if self.is_platform_admin(username, login_role):
             orgs = self.repo.list_organizations(active_only=True)
             if not orgs:
                 raise HTTPException(status_code=500, detail="No organizations configured")
-            preferred = next((o for o in orgs if o.id == "org-aviation-east"), orgs[0])
-            sites = self.repo.list_sites(organization_id=preferred.id, active_only=True)
-            if not sites:
-                raise HTTPException(status_code=500, detail="Organization has no sites")
-            return preferred.id, sites[0].id
+            ranked = sorted(orgs, key=lambda row: _rank(row.id))
+            for org in ranked:
+                sites = self.repo.list_sites(organization_id=org.id, active_only=True)
+                if sites:
+                    return org.id, sites[0].id
+            raise HTTPException(status_code=500, detail="Organization has no sites")
 
-        memberships = self.user_memberships(username)
-        if not memberships:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="No organization membership",
-            )
-        m = memberships[0]
-        site_id = m.site_id
-        if site_id:
-            site = self.repo.get_site(site_id)
-            if site is None or site.organization_id != m.organization_id or site.status != "active":
-                site_id = None
-        if not site_id:
-            sites = self.repo.list_sites(organization_id=m.organization_id, active_only=True)
-            if not sites:
-                raise HTTPException(status_code=500, detail="Organization has no sites")
-            site_id = sites[0].id
-        return m.organization_id, site_id
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No organization membership",
+        )
 
     def organizations_for_session(self, username: str, session_role: str) -> list[OrganizationOut]:
-        rows = self.repo.list_organizations(active_only=True)
-        allowed = self.allowed_organization_ids(username, session_role)
-        if allowed is not None:
-            rows = [r for r in rows if r.id in allowed]
+        if username == MACHINE_OPERATOR:
+            org_id = configured_machine_org_id()
+            rows = [r for r in self.repo.list_organizations(active_only=True) if org_id and r.id == org_id]
+            return [self.organization_out(r) for r in rows]
+        ids = {m.organization_id for m in self.operational_memberships(username)}
+        rows = [r for r in self.repo.list_organizations(active_only=True) if r.id in ids]
         return [self.organization_out(r) for r in rows]
 
     def sites_for_session(
@@ -644,6 +716,16 @@ class OrganizationService:
                 detail="Membership role cannot be Administrator; use Operator, Reviewer, or Viewer",
             )
 
+        membership_type = str(payload.membership_type or MEMBERSHIP_TYPE_EMPLOYEE).strip().upper()
+        if membership_type not in MEMBERSHIP_TYPES:
+            raise HTTPException(status_code=400, detail="Invalid membership_type")
+        workspace_kind = str(payload.workspace_kind or WORKSPACE_KIND_ORGANIZATION).strip().upper()
+        if workspace_kind not in WORKSPACE_KINDS:
+            raise HTTPException(status_code=400, detail="Invalid workspace_kind")
+        status_value = canonical_membership_status(payload.status or MEMBERSHIP_STATUS_ACTIVE)
+        if status_value not in MEMBERSHIP_STATUSES:
+            raise HTTPException(status_code=400, detail="Invalid membership status")
+
         if payload.site_id:
             self.assert_site_in_org(organization_id=payload.organization_id, site_id=payload.site_id)
         if payload.department_id:
@@ -674,6 +756,11 @@ class OrganizationService:
             department_id=payload.department_id,
             team_id=payload.team_id,
             role=role,
+            status=status_value,
+            membership_type=membership_type,
+            workspace_kind=workspace_kind,
+            effective_at=payload.effective_at,
+            expires_at=payload.expires_at,
             notes=payload.notes or "",
             created_at=_utcnow(),
             updated_at=_utcnow(),
@@ -688,7 +775,11 @@ class OrganizationService:
         if self.is_platform_admin(username, login_role):
             return self.global_role_for(username, login_role)
 
-        memberships = [m for m in self.user_memberships(username) if m.organization_id == organization_id]
+        memberships = [
+            m
+            for m in self.operational_memberships(username)
+            if m.organization_id == organization_id
+        ]
         if not memberships:
             return login_role if login_role in _MEMBERSHIP_ROLES else Role.VIEWER.value
 

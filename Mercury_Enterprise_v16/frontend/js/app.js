@@ -121,22 +121,27 @@ function renderOrgSiteSelectors(context){
   const organizationSelect = el("organizationSelect");
   const siteSelect = el("siteSelect");
   if (!organizationSelect || !siteSelect) return;
-
-  const organizations = Array.isArray(context.organizations) ? context.organizations : [];
-  const sites = Array.isArray(context.sites) ? context.sites : [];
-
+  const organizations = Array.isArray(context?.organizations) ? context.organizations : [];
+  const sites = Array.isArray(context?.sites) ? context.sites : [];
   organizationSelect.innerHTML = organizations
-    .map(item => `<option value="${esc(item.organization_id)}">${esc(item.name)}</option>`)
+    .map((item) => `<option value="${esc(item.organization_id)}">${esc(item.name || item.organization_id)}</option>`)
     .join("");
   siteSelect.innerHTML = sites
-    .map(item => `<option value="${esc(item.site_id)}">${esc(item.name)}</option>`)
+    .map((item) => `<option value="${esc(item.site_id)}">${esc(item.name || item.site_id)}</option>`)
     .join("");
-
-  if (context.organization?.organization_id) {
+  if (context?.organization?.organization_id) {
     organizationSelect.value = context.organization.organization_id;
   }
-  if (context.site?.site_id) {
+  if (context?.site?.site_id) {
     siteSelect.value = context.site.site_id;
+  }
+  const label = el("workspaceContextLabel");
+  if (label) {
+    const kind = String(context?.workspace_kind || "ORGANIZATION");
+    const orgName = context?.organization?.name || context?.organization?.organization_id || "";
+    const siteName = context?.site?.name || context?.site?.site_id || "";
+    label.hidden = !orgName;
+    label.textContent = orgName ? `${kind} · ${orgName}${siteName ? " / " + siteName : ""}` : "";
   }
 }
 
@@ -149,11 +154,11 @@ async function ensureAviopecDemoContext() {
   const operator = String(currentSession?.operator || "");
   if (!operator.startsWith("aviopec-") || !currentContext) return;
   const orgs = Array.isArray(currentContext.organizations) ? currentContext.organizations : [];
-  const hasDemoOrg = orgs.some((item) => item.organization_id === AVIOPEC_DEMO_ORG_ID);
-  if (!hasDemoOrg) return;
+  const orgIds = new Set(orgs.map((item) => item.organization_id));
   const orgId = currentContext.organization?.organization_id;
-  const siteId = currentContext.site?.site_id;
-  if (orgId === AVIOPEC_DEMO_ORG_ID && siteId === AVIOPEC_DEMO_SITE_ID) return;
+  if (orgId && orgIds.has(orgId)) return;
+  const hasDemoOrg = orgIds.has(AVIOPEC_DEMO_ORG_ID);
+  if (!hasDemoOrg) return;
   currentContext = await updateSessionContext({
     organization_id: AVIOPEC_DEMO_ORG_ID,
     site_id: AVIOPEC_DEMO_SITE_ID,
@@ -182,6 +187,18 @@ async function onOrganizationChange(event){
   const organization_id = event.target.value;
   currentContext = await updateSessionContext({ organization_id });
   renderOrgSiteSelectors(currentContext);
+  window.__aviopecFindingAircraft = "";
+  window.__aviopecSelectedFinding = "";
+  try {
+    const store = await import("./workspace-engine/store.js?v=ops-ux10");
+    store.clearRecentObjects();
+  } catch {
+    /* ignore local cache clear */
+  }
+  window.dispatchEvent(new Event("aviopec-nav"));
+  if (/^#\/object\//.test(location.hash || "")) {
+    location.hash = "#/aircraft";
+  }
   try { await refreshEnterpriseAudit(); } catch { /* ignore audit refresh errors */ }
   try { await refreshEnterpriseReports(); } catch { /* ignore report refresh errors */ }
   try { await refreshIntegrations(); } catch { /* ignore connector refresh errors */ }

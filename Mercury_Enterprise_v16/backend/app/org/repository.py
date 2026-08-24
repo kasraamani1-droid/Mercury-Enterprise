@@ -182,7 +182,7 @@ class OrgRepository:
                 return []
             stmt = stmt.where(Membership.user_id == user.id)
         if active_only:
-            stmt = stmt.where(Membership.status == "active")
+            stmt = stmt.where(func.lower(Membership.status) == "active")
         stmt = self._apply_page(stmt.order_by(Membership.created_at.desc()), limit=limit, offset=offset)
         return list(self.db.scalars(stmt).unique().all())
 
@@ -201,7 +201,7 @@ class OrgRepository:
             Membership.user_id == user_id,
             Membership.organization_id == organization_id,
             Membership.role == role,
-            Membership.status == "active",
+            func.lower(Membership.status) == "active",
         )
         rows = list(self.db.scalars(stmt).all())
         for row in rows:

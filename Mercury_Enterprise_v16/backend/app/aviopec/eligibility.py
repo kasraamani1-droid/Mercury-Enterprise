@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ..org.service import OrganizationService
 from ..personnel.models import PersonnelAuthorization, PersonnelEmployee
 from ..personnel.repository import PersonnelRepository
+from .facility_scope import resolve_org_site_id
 
 
 def _utcnow() -> datetime:
@@ -126,6 +127,11 @@ class PersonnelEligibility:
             raise EligibilityDenied("Personnel identity not found")
         if (user.status or "").strip().lower() != "active":
             raise EligibilityDenied("Personnel account is not active")
+        membership = self.org.membership_for_workspace(
+            username, organization_id, str(session.get("site_id") or "") or None
+        )
+        if membership is None:
+            raise EligibilityDenied("Active organization membership is required")
         employee = self.personnel.get_by_username(organization_id, username)
         auths: list[PersonnelAuthorization] = []
         if employee is not None:
@@ -163,21 +169,24 @@ class PersonnelEligibility:
         return employee
 
     def require_facility_access(self, ctx: EligibilityContext, facility_id: str | None) -> None:
-        target = (facility_id or "").strip()
+        target = resolve_org_site_id(self.db, ctx.organization_id, facility_id)
         if not target:
             return
-        memberships = self.org.repo.list_memberships(
-            username=ctx.username,
-            organization_id=ctx.organization_id,
-            active_only=True,
-        )
-        if not memberships:
+        operational = [
+            row
+            for row in self.org.operational_memberships(ctx.username)
+            if row.organization_id == ctx.organization_id
+        ]
+        if not operational:
             raise EligibilityDenied("Organization membership is required")
-        for membership in memberships:
+        for membership in operational:
             if membership.site_id is None or membership.site_id == "" or membership.site_id == target:
                 return
         user = self.org.repo.get_user_by_username(ctx.username)
-        if user is not None and user.primary_facility_id == target:
+        primary = resolve_org_site_id(
+            self.db, ctx.organization_id, user.primary_facility_id if user is not None else None
+        )
+        if user is not None and primary == target:
             return
         raise EligibilityDenied("No access to the applicable facility")
 

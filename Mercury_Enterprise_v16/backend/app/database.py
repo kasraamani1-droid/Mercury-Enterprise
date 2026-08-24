@@ -152,10 +152,33 @@ def ensure_schema() -> None:
         )
 
         # Org hierarchy indexes (additive for long-lived SQLite files).
+        membership_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(memberships)")).fetchall()
+        }
+        if membership_columns:
+            membership_alters: list[tuple[str, str]] = [
+                (
+                    "membership_type",
+                    "ALTER TABLE memberships ADD COLUMN membership_type VARCHAR(40) NOT NULL DEFAULT 'COMPANY_EMPLOYEE'",
+                ),
+                (
+                    "workspace_kind",
+                    "ALTER TABLE memberships ADD COLUMN workspace_kind VARCHAR(40) NOT NULL DEFAULT 'ORGANIZATION'",
+                ),
+                ("effective_at", "ALTER TABLE memberships ADD COLUMN effective_at DATETIME"),
+                ("expires_at", "ALTER TABLE memberships ADD COLUMN expires_at DATETIME"),
+                ("invited_by", "ALTER TABLE memberships ADD COLUMN invited_by VARCHAR(80)"),
+                ("approved_by", "ALTER TABLE memberships ADD COLUMN approved_by VARCHAR(80)"),
+            ]
+            for column, statement in membership_alters:
+                if column not in membership_columns:
+                    connection.execute(text(statement))
+
         for statement in (
             "CREATE INDEX IF NOT EXISTS ix_memberships_user_org ON memberships (user_id, organization_id)",
             "CREATE INDEX IF NOT EXISTS ix_memberships_org_status ON memberships (organization_id, status)",
             "CREATE INDEX IF NOT EXISTS ix_memberships_status ON memberships (status)",
+            "CREATE INDEX IF NOT EXISTS ix_memberships_membership_type ON memberships (membership_type)",
             "CREATE INDEX IF NOT EXISTS ix_organizations_status ON organizations (status)",
             "CREATE INDEX IF NOT EXISTS ix_org_sites_status ON org_sites (status)",
         ):

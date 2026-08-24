@@ -34,6 +34,7 @@ from .audit import (
     ACTION_LOGIN_FAILURE,
     ACTION_LOGOUT,
     ACTION_SECURITY_EVENT,
+    ACTION_WORKSPACE_CONTEXT_CHANGED,
     list_audit_events,
     normalize_provenance,
     record_audit,
@@ -76,6 +77,7 @@ from .openapi_docs import OPENAPI_TAGS, enrich_openapi
 from .routers import admin_router, connectors_router, ops_router
 from .org.router import router as org_router
 from .org.service import OrganizationService
+from .org.membership import session_workspace_fields
 from .fleet.router import router as fleet_router
 from .fleet.service import FleetService
 from .components.router import router as components_router
@@ -401,6 +403,8 @@ def _create_session(operator: str, role: str, *, auth_method: str = "session") -
         svc = OrganizationService(db)
         organization_id, site_id = svc.default_context_for_user(operator, role)
         effective_role = svc.effective_role_for_org(operator, role, organization_id)
+        membership = svc.membership_for_workspace(operator, organization_id, site_id)
+        workspace = session_workspace_fields(membership, organization_id, site_id)
     finally:
         db.close()
     record = {
@@ -408,6 +412,9 @@ def _create_session(operator: str, role: str, *, auth_method: str = "session") -
         "role": effective_role,
         "organization_id": organization_id,
         "site_id": site_id,
+        "workspace_kind": workspace["workspace_kind"],
+        "membership_id": workspace["membership_id"],
+        "membership_type": workspace["membership_type"],
         "created_at": now,
         "expires_at": expires_at,
         "auth_method": auth_method,
@@ -505,11 +512,16 @@ def _session_context_payload(session: dict[str, datetime | str], db: Session | N
         site = svc.get_site_out(organization_id, site_id)
         organizations = svc.organizations_for_session(operator, access_role)
         sites = svc.sites_for_session(operator, access_role, organization_id)
+        membership = svc.membership_for_workspace(operator, organization_id, site_id)
+        workspace = session_workspace_fields(membership, organization_id, site_id)
         return {
             "organization": organization.model_dump(),
             "site": site.model_dump(),
             "organizations": [item.model_dump() for item in organizations],
             "sites": [item.model_dump() for item in sites],
+            "workspace_kind": workspace["workspace_kind"],
+            "membership_id": workspace["membership_id"],
+            "membership_type": workspace["membership_type"],
         }
     finally:
         if owns_db:
@@ -1321,7 +1333,9 @@ def update_session_context(
     global_role = operator_store.get(operator)
     fallback_role = global_role["role"] if global_role else str(session["role"])
     try:
-        svc.assert_org_access(username=operator, session_role=fallback_role, organization_id=next_organization_id)
+        svc.assert_workspace_activation(
+            username=operator, organization_id=next_organization_id, site_id=payload.site_id
+        )
     except HTTPException as exc:
         if exc.status_code == 403:
             try:
@@ -1362,9 +1376,17 @@ def update_session_context(
         except HTTPException:
             next_site_id = available_sites[0].site_id
 
+    membership = svc.assert_workspace_activation(
+        username=operator, organization_id=next_organization_id, site_id=next_site_id
+    )
+    workspace = session_workspace_fields(membership, next_organization_id, next_site_id)
     session["organization_id"] = next_organization_id
     session["site_id"] = next_site_id
+    session["workspace_kind"] = workspace["workspace_kind"]
+    session["membership_id"] = workspace["membership_id"]
+    session["membership_type"] = workspace["membership_type"]
     session["role"] = svc.effective_role_for_org(operator, fallback_role, next_organization_id)
+    session["step_up_until"] = ""
     session_id = getattr(request.state, "session_id", None) or _request_session_id(request)
     if session_id:
         session_store.save(str(session_id), session)
@@ -1372,21 +1394,27 @@ def update_session_context(
     try:
         record_audit(
             db,
-            action="auth.context",
+            action=ACTION_WORKSPACE_CONTEXT_CHANGED,
             actor=str(session["operator"]),
             actor_role=str(session["role"]),
             organization_id=str(next_organization_id),
             site_id=str(next_site_id),
             target_type="session",
-            target_id=None,
+            target_id=str(session_id or ""),
             source="api",
             outcome="success",
             origin="operator",
-            details=f"{old_organization_id}/{old_site_id}->{next_organization_id}/{next_site_id}",
+            details=(
+                f"previous_organization_id={old_organization_id} "
+                f"previous_site_id={old_site_id} "
+                f"new_organization_id={next_organization_id} "
+                f"new_site_id={next_site_id} "
+                f"workspace_kind={workspace['workspace_kind']}"
+            ),
         )
         _safe_commit_audit(db)
     except Exception:
-        logger.exception("Failed to record auth.context audit")
+        logger.exception("Failed to record WORKSPACE_CONTEXT_CHANGED audit")
 
     return {
         "operator": str(session["operator"]),

@@ -15,9 +15,20 @@ from ..personnel.models import PersonnelAuthorization, PersonnelEmployee, Person
 from ..personnel.repository import PersonnelRepository
 from ..security.authorization import Role
 from ..security.operators import hash_password, operator_store
-from .constants import DEMO_AIRCRAFT_ID, DEMO_ORG_ID, DEMO_REGISTRATION, DEMO_SITE_ID
+from .constants import (
+    ALT_AIRCRAFT_ID,
+    ALT_ORG_ID,
+    ALT_REGISTRATION,
+    ALT_SITE_ID,
+    DEMO_AIRCRAFT_ID,
+    DEMO_ORG_ID,
+    DEMO_REGISTRATION,
+    DEMO_SITE_ID,
+    DUAL_USERNAME,
+)
 from .models import AviopecNumberingRule, AviopecProfile
 from .numbering import NumberingService
+from ..org.membership import MEMBERSHIP_STATUS_ACTIVE, MEMBERSHIP_TYPE_EMPLOYEE, WORKSPACE_KIND_ORGANIZATION
 
 
 def _utcnow() -> datetime:
@@ -85,6 +96,23 @@ def seed_aviopec(db: Session) -> None:
         if hasattr(site, attr) and not getattr(site, attr, ""):
             setattr(site, attr, value)
 
+    annex = org_repo.get_site("site-aviopec-yul-annex")
+    if annex is None:
+        annex = OrgSite(
+            id="site-aviopec-yul-annex",
+            organization_id=DEMO_ORG_ID,
+            name="YUL Line Annex",
+            code="YUL-ANX",
+            timezone="America/Toronto",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        org_repo.add_site(annex)
+        db.flush()
+    if hasattr(annex, "airport_code") and not getattr(annex, "airport_code", ""):
+        annex.airport_code = "YUL"
+
     numbering = NumberingService(db)
     numbering.ensure_rule(DEMO_ORG_ID, prefix="AVP")
 
@@ -95,6 +123,7 @@ def seed_aviopec(db: Session) -> None:
     _ensure_profiles(db, users, now)
     _ensure_personnel(personnel, now)
     _link_profiles_to_personnel(db)
+    _ensure_alt_workspace(db, org_repo, fleet, personnel, users, password_hash, now)
     db.commit()
     operator_store.hydrate_from_db(db)
 
@@ -242,6 +271,7 @@ def _ensure_users(org_repo: OrgRepository, password_hash: str, now: datetime) ->
         ("aviopec-tech", Role.OPERATOR.value, "Taylor Technician", "tech@aviopec.example"),
         ("aviopec-inspector", Role.REVIEWER.value, "Ivan Inspector", "inspector@aviopec.example"),
         ("aviopec-viewer", Role.VIEWER.value, "Riley ReadOnly", "viewer@aviopec.example"),
+        (DUAL_USERNAME, Role.OPERATOR.value, "Drew Dual", "dual@aviopec.example"),
     )
     users: dict[str, OrgUser] = {}
     for username, role, display, email in specs:
@@ -273,7 +303,9 @@ def _ensure_users(org_repo: OrgRepository, password_hash: str, now: datetime) ->
                     organization_id=DEMO_ORG_ID,
                     site_id=DEMO_SITE_ID,
                     role=membership_role,
-                    status="active",
+                    status=MEMBERSHIP_STATUS_ACTIVE,
+                    membership_type=MEMBERSHIP_TYPE_EMPLOYEE,
+                    workspace_kind=WORKSPACE_KIND_ORGANIZATION,
                     created_at=now,
                     updated_at=now,
                     notes="AVIOPEC Alpha demo membership",
@@ -290,6 +322,7 @@ def _ensure_profiles(db: Session, users: dict[str, OrgUser], now: datetime) -> N
         ("aviopec-tech", "technician", "Taylor", "Technician", "E-AVP-0003", "Aircraft Maintenance Engineer"),
         ("aviopec-inspector", "inspector", "Ivan", "Inspector", "E-AVP-0004", "Quality Inspector"),
         ("aviopec-viewer", "readonly", "Riley", "ReadOnly", "E-AVP-0005", "Customer Representative"),
+        (DUAL_USERNAME, "technician", "Drew", "Dual", "E-AVP-0006", "Contract Technician"),
     )
     for username, role, first, last, emp, title in specs:
         user = users.get(username)
@@ -333,6 +366,7 @@ def _ensure_personnel(personnel: PersonnelRepository, now: datetime) -> None:
         ("pers-avp-tech", "E-AVP-0003", "Taylor Technician", "aviopec-tech", "Aircraft Maintenance Engineer"),
         ("pers-avp-insp", "E-AVP-0004", "Ivan Inspector", "aviopec-inspector", "Quality Inspector"),
         ("pers-avp-viewer", "E-AVP-0005", "Riley ReadOnly", "aviopec-viewer", "Customer Representative"),
+        ("pers-avp-dual", "E-AVP-0006", "Drew Dual", DUAL_USERNAME, "Contract Technician"),
     )
     for emp_id, number, name, username, title in rows:
         if personnel.get_employee(emp_id) or personnel.get_by_org_number(DEMO_ORG_ID, number):
@@ -396,6 +430,7 @@ def _link_profiles_to_personnel(db: Session) -> None:
         "aviopec-tech": "pers-avp-tech",
         "aviopec-inspector": "pers-avp-insp",
         "aviopec-viewer": "pers-avp-viewer",
+        DUAL_USERNAME: "pers-avp-dual",
     }
     for username, emp_id in mapping.items():
         profile = db.scalar(
@@ -406,4 +441,183 @@ def _link_profiles_to_personnel(db: Session) -> None:
         )
         if profile is not None and not profile.personnel_employee_id:
             profile.personnel_employee_id = emp_id
+
+
+def _ensure_alt_workspace(
+    db: Session,
+    org_repo: OrgRepository,
+    fleet: FleetRepository,
+    personnel: PersonnelRepository,
+    users: dict[str, OrgUser],
+    password_hash: str,
+    now: datetime,
+) -> None:
+    companies = org_repo.list_companies()
+    if not companies:
+        return
+    company = companies[0]
+    org = org_repo.get_organization(ALT_ORG_ID)
+    if org is None:
+        org = Organization(
+            id=ALT_ORG_ID,
+            company_id=company.id,
+            name="AVIOPEC Alternate Aviation",
+            code="AVIALT",
+            status="active",
+            legal_name="AVIOPEC Alternate Aviation Inc.",
+            display_name="AVIOPEC Alternate Aviation",
+            organization_type="business_aviation",
+            country="CA",
+            created_at=now,
+            updated_at=now,
+        )
+        org_repo.add_organization(org)
+        db.flush()
+    if hasattr(org, "independent_inspection_required"):
+        current = str(getattr(org, "independent_inspection_required", "") or "").strip()
+        if current == "":
+            org.independent_inspection_required = "true"
+
+    site = org_repo.get_site(ALT_SITE_ID)
+    if site is None:
+        site = OrgSite(
+            id=ALT_SITE_ID,
+            organization_id=ALT_ORG_ID,
+            name="YYZ Maintenance Centre",
+            code="YYZ",
+            timezone="America/Toronto",
+            status="active",
+            created_at=now,
+            updated_at=now,
+        )
+        org_repo.add_site(site)
+        db.flush()
+    if hasattr(site, "airport_code") and not getattr(site, "airport_code", ""):
+        site.airport_code = "YYZ"
+
+    numbering = NumberingService(db)
+    numbering.ensure_rule(ALT_ORG_ID, prefix="AVA")
+
+    if fleet.get_aircraft(ALT_AIRCRAFT_ID) is None:
+        operator = fleet.db.get(FleetOperator, "op-aviopec-alt")
+        if operator is None:
+            operator = FleetOperator(
+                id="op-aviopec-alt",
+                organization_id=ALT_ORG_ID,
+                name="AVIOPEC Alternate Aviation",
+                code="AVA",
+                icao_code="AVA",
+                country="CA",
+                created_at=now,
+                updated_at=now,
+            )
+            fleet.add_operator(operator)
+            fleet.db.flush()
+        fl = fleet.db.get(Fleet, "fleet-aviopec-alt")
+        if fl is None:
+            fl = Fleet(
+                id="fleet-aviopec-alt",
+                organization_id=ALT_ORG_ID,
+                operator_id=operator.id,
+                name="AVIOPEC Alternate Fleet",
+                code="AVA-F",
+                base_site_id=ALT_SITE_ID,
+                created_at=now,
+                updated_at=now,
+            )
+            fleet.add_fleet(fl)
+            fleet.db.flush()
+        ac = Aircraft(
+            id=ALT_AIRCRAFT_ID,
+            organization_id=ALT_ORG_ID,
+            model_id="model-cl3500",
+            fleet_id=fl.id,
+            operator_id=operator.id,
+            status_code="available" if fleet.get_status("available") else "active",
+            serial_number="21001",
+            manufacturer_serial="21001",
+            year_built=2023,
+            home_base_site_id=ALT_SITE_ID,
+            notes="Synthetic AVIOPEC alternate demo airframe.",
+            created_at=now,
+            updated_at=now,
+        )
+        if hasattr(ac, "current_location"):
+            ac.current_location = "YYZ"
+        fleet.add_aircraft(ac)
+        fleet.db.flush()
+        fleet.add_registration(
+            Registration(
+                organization_id=ALT_ORG_ID,
+                aircraft_id=ac.id,
+                registration_mark=ALT_REGISTRATION,
+                country="CA",
+                is_current="true",
+                effective_from=now,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    dual = users.get(DUAL_USERNAME) or org_repo.get_user_by_username(DUAL_USERNAME)
+    if dual is None:
+        return
+    existing = org_repo.list_memberships(username=DUAL_USERNAME, active_only=True)
+    if not any(m.organization_id == ALT_ORG_ID for m in existing):
+        org_repo.add_membership(
+            Membership(
+                user_id=dual.id,
+                organization_id=ALT_ORG_ID,
+                site_id=ALT_SITE_ID,
+                role=Role.OPERATOR.value,
+                status=MEMBERSHIP_STATUS_ACTIVE,
+                membership_type="CONTRACTOR",
+                workspace_kind=WORKSPACE_KIND_ORGANIZATION,
+                created_at=now,
+                updated_at=now,
+                notes="AVIOPEC dual-org contractor membership",
+            )
+        )
+
+    from sqlalchemy import select
+
+    found = db.scalar(
+        select(AviopecProfile).where(AviopecProfile.organization_id == ALT_ORG_ID, AviopecProfile.username == DUAL_USERNAME)
+    )
+    if found is None:
+        db.add(
+            AviopecProfile(
+                id="prof-aviopec-dual-alt",
+                organization_id=ALT_ORG_ID,
+                user_id=dual.id,
+                username=DUAL_USERNAME,
+                first_name="Drew",
+                last_name="Dual",
+                email=dual.email,
+                employee_number="E-AVA-0006",
+                primary_facility_id=ALT_SITE_ID,
+                aviopec_role="readonly",
+                job_title="Contract Technician",
+                status="active",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    if personnel.get_employee("pers-avp-dual-alt") is None and personnel.get_by_org_number(ALT_ORG_ID, "E-AVA-0006") is None:
+        personnel.add_employee(
+            PersonnelEmployee(
+                id="pers-avp-dual-alt",
+                organization_id=ALT_ORG_ID,
+                employee_number="E-AVA-0006",
+                full_name="Drew Dual",
+                position_title="Contract Technician",
+                email="dual@aviopec.example",
+                status="active",
+                user_username=DUAL_USERNAME,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
 

@@ -192,6 +192,16 @@ ALL_OPS_PERMISSIONS = frozenset(
     }
 )
 
+# Aviation certifying permissions are never implied by Administrator / * .
+CERTIFYING_PERMISSIONS = frozenset(
+    {
+        PERM_WORK_SIGN,
+        PERM_INSPECTION_ACCEPT,
+        PERM_INSPECTION_REJECT,
+    }
+)
+ADMIN_OPS_PERMISSIONS = ALL_OPS_PERMISSIONS - CERTIFYING_PERMISSIONS
+
 # Line technicians may raise defects when finding.create is granted. Gate by permission, not role name.
 TECHNICIAN_PERMS = frozenset(
     {
@@ -302,7 +312,7 @@ READONLY_PERMS = frozenset(
 )
 
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    "administrator": ALL_OPS_PERMISSIONS,
+    "administrator": ADMIN_OPS_PERMISSIONS,
     "manager": MANAGER_PERMS,
     "supervisor": SUPERVISOR_PERMS,
     "technician": TECHNICIAN_PERMS,
@@ -314,7 +324,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
 
 # Session-role defaults when no AVIOPEC profile exists (Mercury Operator/Reviewer/Viewer).
 SESSION_ROLE_OPS_PERMS: dict[str, frozenset[str]] = {
-    "Administrator": ALL_OPS_PERMISSIONS,
+    "Administrator": ADMIN_OPS_PERMISSIONS,
     "Operator": SUPERVISOR_PERMS,  # existing operators behave as supervisors
     "Reviewer": INSPECTOR_PERMS,
     "Viewer": READONLY_PERMS,
@@ -473,3 +483,8 @@ DEMO_ORG_ID = "org-aviopec-demo"
 DEMO_SITE_ID = "site-aviopec-yul"
 DEMO_AIRCRAFT_ID = "ac-c-gavp"
 DEMO_REGISTRATION = "C-GAVP"
+ALT_ORG_ID = "org-aviopec-alt"
+ALT_SITE_ID = "site-aviopec-yyz"
+ALT_AIRCRAFT_ID = "ac-c-galt"
+ALT_REGISTRATION = "C-GALT"
+DUAL_USERNAME = "aviopec-dual"

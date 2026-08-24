@@ -1,11 +1,14 @@
-"""AVIOPEC permission catalog.
+"""AVIOPEC permission catalog — derived from findings.constants.
 
 Session roles remain Administrator / Operator / Reviewer / Viewer.
 Job titles are not authorization. Domain services must call require_permission.
-Permissions remain authoritative; role defaults are customizable later.
+This module is a compatibility view of the canonical ALL_OPS_PERMISSIONS set.
+Do not add permission names here without adding them to findings.constants.
 """
 
 from __future__ import annotations
+
+from ..findings.constants import ALL_OPS_PERMISSIONS
 
 ORGANIZATION_MANAGE = "organization.manage"
 FACILITY_MANAGE = "facility.manage"
@@ -36,40 +39,9 @@ TECHNICAL_RECORD_AMEND = "technical_record.amend"
 TIMELINE_VIEW = "timeline.view"
 AUDIT_VIEW = "audit.view"
 
-ALL: frozenset[str] = frozenset(
-    {
-        ORGANIZATION_MANAGE,
-        FACILITY_MANAGE,
-        USER_MANAGE,
-        AIRCRAFT_CREATE,
-        AIRCRAFT_VIEW,
-        AIRCRAFT_EDIT,
-        FINDING_CREATE,
-        FINDING_VIEW,
-        FINDING_READ,
-        FINDING_ASSIGN,
-        FINDING_EDIT,
-        FINDING_CLOSE,
-        FINDING_REOPEN,
-        WORK_CREATE,
-        WORK_EDIT,
-        WORK_PERFORM,
-        WORK_COMPLETE,
-        WORK_SIGN,
-        REFERENCE_ADD,
-        ATTACHMENT_ADD,
-        INSPECTION_VIEW,
-        INSPECTION_READ,
-        INSPECTION_ACCEPT,
-        INSPECTION_REJECT,
-        TECHNICAL_RECORD_VIEW,
-        TECHNICAL_RECORD_AMEND,
-        TIMELINE_VIEW,
-        AUDIT_VIEW,
-    }
-)
+ALL: frozenset[str] = ALL_OPS_PERMISSIONS
 
-# Additive grants for non-admin session roles. Administrator already has "*".
+# Additive grants for non-admin session roles. Administrator is not "*".
 OPERATOR_GRANTS: frozenset[str] = frozenset(
     {
         FACILITY_MANAGE,

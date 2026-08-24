@@ -1208,7 +1208,6 @@ export async function refreshAiAssist() {
 function applySessionToNav(session) {
   profile = session;
   window.__aviopecGranted = Array.isArray(session.permissions) ? session.permissions : [];
-  if (session.session_role === "Administrator") window.__aviopecGranted = ["*"];
   window.__aviopecRole = session.aviopec_role || "";
   window.__aviopecProductNav = Boolean(session.aviopec_role);
   setAviopecProductNav(Boolean(session.aviopec_role));

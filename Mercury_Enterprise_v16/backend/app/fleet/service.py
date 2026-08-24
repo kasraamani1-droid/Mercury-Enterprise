@@ -283,9 +283,17 @@ class FleetService:
         session_org_id: str,
         requested_org_id: str | None,
     ) -> str:
-        org_id = (requested_org_id or session_org_id).strip()
-        self.assert_org_access(username=username, session_role=session_role, organization_id=org_id)
-        return org_id
+        session_org = (session_org_id or "").strip()
+        org_id = (requested_org_id or session_org).strip()
+        if not session_org:
+            raise HTTPException(status_code=400, detail="organization_id required")
+        if org_id != session_org:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Active workspace does not match requested organization",
+            )
+        self.assert_org_access(username=username, session_role=session_role, organization_id=session_org)
+        return session_org
 
     # --- serializers ---
     @staticmethod

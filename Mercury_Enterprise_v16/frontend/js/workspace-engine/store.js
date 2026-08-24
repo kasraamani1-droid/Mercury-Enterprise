@@ -70,6 +70,10 @@ export function getRecentObjects() {
   return read(RECENT_OBJECTS_KEY, []);
 }
 
+export function clearRecentObjects() {
+  write(RECENT_OBJECTS_KEY, []);
+}
+
 export function getPinnedObjects() {
   return read(PINNED_OBJECTS_KEY, []);
 }
