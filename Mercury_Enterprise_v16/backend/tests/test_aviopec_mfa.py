@@ -353,6 +353,13 @@ def test_step_up_required_for_each_controlled_action(mfa_on):
     )
     assert policy.status_code == 403
     assert _code_of(policy) == "step_up_required"
+    login_mfa("aviopec-supervisor")
+    grant = client.post(
+        f"{ADMIN}/personnel/aviopec-viewer/authorizations",
+        json={"auth_type": "stamp", "status": "active", "notes": "mfa checkpoint grant"},
+    )
+    assert grant.status_code == 403
+    assert _code_of(grant) == "step_up_required"
     _ = work_id
 
 
@@ -375,6 +382,13 @@ def test_valid_step_up_permits_authorized_actions(mfa_on):
         json={"independent_inspection_required": True, "change_reason": "mfa checkpoint policy allow"},
     )
     assert policy.status_code == 200, policy.text
+    login_mfa("aviopec-supervisor")
+    step_up("aviopec-supervisor")
+    grant = client.post(
+        f"{ADMIN}/personnel/aviopec-viewer/authorizations",
+        json={"auth_type": "inspector", "status": "inactive", "notes": "mfa checkpoint grant allow"},
+    )
+    assert grant.status_code == 201, grant.text
 
 
 def test_reject_with_valid_step_up(mfa_on):

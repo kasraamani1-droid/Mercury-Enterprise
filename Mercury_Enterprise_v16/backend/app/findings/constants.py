@@ -137,6 +137,7 @@ PERM_OEM_READ = "oem.read"
 PERM_OEM_MANAGE = "oem.manage"
 PERM_TECH_REF_VIEW = "technical_reference.view"
 PERM_TECH_REF_LINK = "technical_reference.link"
+PERM_AUTHORIZATION_GRANT = "authorization.grant"
 
 PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
     PERM_FINDING_VIEW: (PERM_FINDING_VIEW, PERM_FINDING_READ),
@@ -189,16 +190,19 @@ ALL_OPS_PERMISSIONS = frozenset(
         PERM_OEM_MANAGE,
         PERM_TECH_REF_VIEW,
         PERM_TECH_REF_LINK,
+        PERM_AUTHORIZATION_GRANT,
     }
 )
 
 # Aviation certifying / controlled-record permissions are never implied by Administrator / * .
+# authorization.grant issues certifying stamps; it is not implied by user.manage or Administrator.
 CERTIFYING_PERMISSIONS = frozenset(
     {
         PERM_WORK_SIGN,
         PERM_INSPECTION_ACCEPT,
         PERM_INSPECTION_REJECT,
         PERM_RECORD_AMEND,
+        PERM_AUTHORIZATION_GRANT,
     }
 )
 ADMIN_OPS_PERMISSIONS = ALL_OPS_PERMISSIONS - CERTIFYING_PERMISSIONS
@@ -243,6 +247,7 @@ SUPERVISOR_PERMS = TECHNICIAN_PERMS | frozenset(
         PERM_OEM_MANAGE,
         PERM_TECH_REF_LINK,
         PERM_RECORD_AMEND,
+        PERM_AUTHORIZATION_GRANT,
     }
 )
 

@@ -178,17 +178,6 @@ export function renderEmployeeWorkspace(session, record, bundle) {
               <label class="mx-field">Authority<input class="mx-input" name="authority" maxlength="120" /></label>
               <button class="mx-btn" type="submit">Create qualification</button>
             </form>
-            <form id="wePersAuthForm" class="mx-card" style="padding:12px">
-              <strong>Add authorization</strong>
-              <input type="hidden" name="employee_id" value="${esc(String(row.id || session.id))}" />
-              <label class="mx-field">Type<select class="mx-input" name="auth_type">
-                <option value="aca">aca</option>
-                <option value="independent_inspection">independent_inspection</option>
-                <option value="stamp">stamp</option>
-              </select></label>
-              <label class="mx-field">Scope<input class="mx-input" name="scope" maxlength="200" /></label>
-              <button class="mx-btn" type="submit">Create authorization</button>
-            </form>
             <form id="wePersStampForm" class="mx-card" style="padding:12px">
               <strong>Add stamp profile</strong>
               <input type="hidden" name="employee_id" value="${esc(String(row.id || session.id))}" />
@@ -196,8 +185,9 @@ export function renderEmployeeWorkspace(session, record, bundle) {
               <label class="mx-field">Label<input class="mx-input" name="label" maxlength="200" /></label>
               <button class="mx-btn" type="submit">Create stamp</button>
             </form>
-          </div>`
-        : `<p class="mx-subtitle">Create qualification/authorization/stamp requires personnel.manage (Operator or Administrator).</p>`
+          </div>
+          <p class="mx-subtitle">Certifying authorizations (stamp, ACA, inspection, release) are granted only from Administration → Authorizations by a holder of authorization.grant. This desk cannot mint them.</p>`
+        : `<p class="mx-subtitle">Create qualification/stamp requires personnel.manage (Operator or Administrator). Certifying authorizations are not granted from this desk.</p>`
     }
     <p class="mx-subtitle" id="wePersMsg"></p>
   `;
@@ -254,20 +244,6 @@ export function bindPersonnelOpsPanel(active, { onRefresh } = {}) {
     if (!result) return;
     if (!result.ok) return fail(result);
     toast("Qualification created");
-    await onRefresh?.({ employeeId: values.employee_id });
-  });
-
-  document.getElementById("wePersAuthForm")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const values = formValues(event.target);
-    const result = await runLocked(`auth:${values.employee_id}`, () =>
-      softMutate(`/personnel/employees/${encodeURIComponent(values.employee_id)}/authorizations`, {
-        body: { auth_type: values.auth_type, scope: values.scope || "" },
-      })
-    );
-    if (!result) return;
-    if (!result.ok) return fail(result);
-    toast("Authorization created");
     await onRefresh?.({ employeeId: values.employee_id });
   });
 

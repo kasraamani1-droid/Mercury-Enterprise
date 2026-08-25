@@ -121,12 +121,14 @@ def test_administrator_cannot_self_grant_certifying_authority() -> None:
     assert PERM_RECORD_AMEND not in perms
     assert PERM_RECORD_AMEND in CERTIFYING_PERMISSIONS
     assert PERM_RECORD_AMEND not in ADMIN_OPS_PERMISSIONS
+    assert "authorization.grant" not in perms
     denied = client.post(
         f"{ADMIN}/personnel/aviopec-admin/authorizations",
         json={"auth_type": "stamp", "scope": "self-grant", "status": "active"},
     )
     assert denied.status_code == 403, denied.text
-    assert "self-grant" in denied.json()["detail"].lower() or "certifying" in denied.json()["detail"].lower()
+    detail = str(denied.json().get("detail") or "").lower()
+    assert "authorization.grant" in detail or "permission" in detail
 
 
 def test_technician_without_personnel_authorization_cannot_certify() -> None:

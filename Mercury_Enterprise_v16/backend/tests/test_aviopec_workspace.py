@@ -80,6 +80,9 @@ def test_permission_catalog_is_single_source() -> None:
     assert "inspection.reject" not in ADMIN_OPS_PERMISSIONS
     assert "technical_record.amend" not in ADMIN_OPS_PERMISSIONS
     assert "technical_record.amend" in CERTIFYING_PERMISSIONS
+    assert "authorization.grant" in CERTIFYING_PERMISSIONS
+    assert "authorization.grant" not in ADMIN_OPS_PERMISSIONS
+    assert "authorization.grant" in ALL_OPS_PERMISSIONS
 
 
 def test_dual_org_switch_isolates_aircraft_and_findings() -> None:
@@ -254,6 +257,7 @@ def test_admin_without_certifying_authorization_cannot_sign_or_inspect() -> None
     assert "inspection.accept" not in perms
     assert "inspection.reject" not in perms
     assert "user.manage" in perms
+    assert "authorization.grant" not in perms
     signed = client.post(f"/api/v1/work-items/{work_id}/sign", json={"confirm": True})
     assert signed.status_code == 403, signed.text
 

@@ -9,7 +9,7 @@ const SECTIONS = [
   { id: "roles", label: "Roles & Permissions", perms: ["organization.manage"] },
   { id: "numbering", label: "Numbering Rules", perms: ["organization.manage"] },
   { id: "policy", label: "Inspection Policy", perms: ["organization.manage"] },
-  { id: "authorizations", label: "Authorizations", perms: ["user.manage"] },
+  { id: "authorizations", label: "Authorizations", perms: ["user.manage", "authorization.grant"] },
   { id: "audit", label: "Audit", perms: ["audit.view"] },
 ];
 
@@ -433,11 +433,20 @@ async function loadAuthorizations() {
     ? await opsGet(`${ADMIN}/personnel/${encodeURIComponent(selectedPersonnel)}/authorizations`)
     : [];
   const person = people.find((p) => p.username === selectedPersonnel);
+  const canGrant = can("authorization.grant");
   setHtml(
     "aviopecAdminBody",
     `<article class="mx-card">
       <div class="mx-card-header"><h3>Personnel authorizations</h3></div>
       ${banner("info", "Alpha company operational authorizations only. These records are not regulatory licences unless licence data is stored separately. Not an LMS.")}
+      ${
+        canGrant
+          ? ""
+          : banner(
+              "info",
+              "View only. Granting, replacing, or removing certifying authorization requires authorization.grant plus step-up authentication. The Administrator role and user.manage are not sufficient."
+            )
+      }
       ${field(
         "Personnel",
         `<select class="mx-input" id="aviopecAuthUser">${people
@@ -458,13 +467,19 @@ async function loadAuthorizations() {
             <td>${esc(row.notes || "—")}</td>
             <td>${esc(row.granted_by_username || "—")}</td>
             <td>${esc(row.granted_at || "—")}</td>
-            <td><button type="button" class="mx-btn mx-btn-ghost aviopec-danger" data-expire-auth="${esc(row.id)}">Set expired</button></td>
+            <td>${
+              canGrant
+                ? `<button type="button" class="mx-btn mx-btn-ghost aviopec-danger" data-expire-auth="${esc(row.id)}">Set expired</button>`
+                : ""
+            }</td>
           </tr>`
         )
         .join("") || `<tr><td colspan="9">No authorizations.</td></tr>`}</tbody></table></div>
       <p class="mx-subtitle">${esc(auths[0]?.licence_disclaimer || "")}</p>
     </article>
-    <article class="mx-card" style="margin-top:14px">
+    ${
+      canGrant
+        ? `<article class="mx-card" style="margin-top:14px">
       <div class="mx-card-header"><h3>Grant authorization</h3></div>
       <form id="aviopecAuthGrant" class="aviopec-form-grid">
         ${field(
@@ -487,6 +502,8 @@ async function loadAuthorizations() {
         <div class="aviopec-actions" style="grid-column:1/-1"><button type="submit" class="mx-btn aviopec-action aviopec-danger">Grant authorization</button></div>
       </form>
     </article>`
+        : ""
+    }`
   );
   document.getElementById("aviopecAuthUser")?.addEventListener("change", (event) => {
     selectedPersonnel = event.target.value;
@@ -606,7 +623,7 @@ export async function refreshAdminWorkspace() {
     setHtml("aviopecAdminBody", `<div class="mx-empty">${esc(error.message)}</div>`);
     return;
   }
-  if (!canAny(["organization.manage", "facility.manage", "user.manage", "audit.view"])) {
+  if (!canAny(["organization.manage", "facility.manage", "user.manage", "authorization.grant", "audit.view"])) {
     setHtml("aviopecAdminNav", "");
     setHtml("aviopecAdminBody", `<div class="mx-empty">You do not have permission to open Administration.</div>`);
     return;

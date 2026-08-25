@@ -13,6 +13,7 @@ from ..findings.constants import ALL_OPS_PERMISSIONS
 ORGANIZATION_MANAGE = "organization.manage"
 FACILITY_MANAGE = "facility.manage"
 USER_MANAGE = "user.manage"
+AUTHORIZATION_GRANT = "authorization.grant"
 AIRCRAFT_CREATE = "aircraft.create"
 AIRCRAFT_VIEW = "aircraft.view"
 AIRCRAFT_EDIT = "aircraft.edit"

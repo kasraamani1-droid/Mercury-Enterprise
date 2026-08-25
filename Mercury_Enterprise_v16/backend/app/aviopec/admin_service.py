@@ -15,6 +15,7 @@ from ..findings.models import AviopecInspectionPolicy, AviopecNumberingRule
 from ..findings.numbering import NumberingService, _truthy
 from ..findings.repository import FindingsRepository
 from ..org.service import OrganizationService
+from ..org.workspace import deny_foreign_workspace, require_active_workspace
 from ..personnel.models import PersonnelAuthorization
 from ..personnel.repository import PersonnelRepository
 from .eligibility import PersonnelEligibility, authorization_is_current
@@ -43,18 +44,7 @@ from .service import AviopecService
 PERSONNEL_STATUSES = frozenset({"active", "inactive", "suspended"})
 FACILITY_STATUSES = frozenset({"active", "inactive"})
 ORG_STATUSES = frozenset({"active", "inactive"})
-AUTH_TYPES = frozenset(
-    {
-        "maintenance_signoff",
-        "stamp",
-        "inspector",
-        "independent_inspection",
-        "supervisor",
-        "aca",
-        "aircraft_release",
-        "records_controller",
-    }
-)
+AUTH_TYPES = PersonnelEligibility.CERTIFYING_AUTH_TYPES
 AUTH_TYPE_ALIASES = {
     "MAINTENANCE_SIGNOFF": "maintenance_signoff",
     "INSPECTOR": "inspector",
@@ -99,7 +89,13 @@ PERMISSION_GROUPS = {
     "Work": ("work.create", "work.edit", "work.perform", "work.complete", "work.sign", "reference.add", "attachment.add"),
     "Inspection": ("inspection.view", "inspection.read", "inspection.accept", "inspection.reject"),
     "Technical Records": ("technical_record.view", "technical_record.export", "technical_record.amend"),
-    "Administration": ("organization.manage", "facility.manage", "user.manage", "user.create"),
+    "Administration": (
+        "organization.manage",
+        "facility.manage",
+        "user.manage",
+        "user.create",
+        "authorization.grant",
+    ),
     "Audit": ("audit.view", "timeline.view"),
 }
 
@@ -551,6 +547,44 @@ class AviopecAdminService:
             raise HTTPException(status_code=400, detail="Unknown authorization type")
         return mapped
 
+    def _active_org_id(self, session: dict[str, Any]) -> str:
+        require_active_workspace(session_org_id=str(session.get("organization_id") or ""))
+        return self._org_id(session, None)
+
+    def _resolve_grant_facility(self, org_id: str, facility_id: str | None) -> str | None:
+        raw = str(facility_id or "").strip()
+        if not raw:
+            return None
+        resolved = resolve_org_site_id(self.db, org_id, raw)
+        site = self.org.repo.get_site(resolved) if resolved else None
+        if site is None or site.organization_id != org_id:
+            raise HTTPException(status_code=404, detail="Facility not found")
+        return site.id
+
+    def _require_actor_facility_access(
+        self, session: dict[str, Any], org_id: str, facility_id: str | None
+    ) -> None:
+        if not facility_id:
+            return
+        eligibility = PersonnelEligibility(self.db)
+        ctx = eligibility.load(session, org_id)
+        eligibility.require_facility_access(ctx, facility_id)
+
+    def _require_grant_recipient(
+        self, org_id: str, username: str, *, require_active: bool
+    ):
+        employee = self.personnel.get_by_username(org_id, username)
+        if employee is None:
+            raise HTTPException(status_code=404, detail="Personnel not found")
+        deny_foreign_workspace(
+            employee.organization_id,
+            session_org_id=org_id,
+            not_found="Personnel not found",
+        )
+        if require_active and (employee.status or "").strip().lower() != "active":
+            raise HTTPException(status_code=403, detail="Personnel status is not active")
+        return employee
+
     def _reject_self_certifying_grant(
         self,
         session: dict[str, Any],
@@ -596,22 +630,17 @@ class AviopecAdminService:
     def create_authorization(
         self, session: dict[str, Any], username: str, payload: AuthorizationIn
     ) -> AuthorizationOut:
-        org_id = self._org_id(session, None)
-        employee = self.personnel.get_by_username(org_id, username)
-        if employee is None or employee.organization_id != org_id:
-            raise HTTPException(status_code=404, detail="Personnel not found")
+        org_id = self._active_org_id(session)
         auth_type = self._normalize_auth_type(payload.auth_type)
         status = (payload.status or "active").strip().lower()
         if status not in {"active", "inactive", "suspended", "expired"}:
             raise HTTPException(status_code=400, detail="Invalid authorization status")
+        employee = self._require_grant_recipient(
+            org_id, username, require_active=status == "active"
+        )
         self._reject_self_certifying_grant(session, username, auth_type, status)
-        facility_id = payload.facility_id
-        if facility_id:
-            resolved = resolve_org_site_id(self.db, org_id, facility_id)
-            site = self.org.repo.get_site(resolved) if resolved else None
-            if site is None or site.organization_id != org_id:
-                raise HTTPException(status_code=404, detail="Facility not found")
-            facility_id = site.id
+        facility_id = self._resolve_grant_facility(org_id, payload.facility_id)
+        self._require_actor_facility_access(session, org_id, facility_id)
         row = PersonnelAuthorization(
             employee_id=employee.id,
             auth_type=auth_type,
@@ -625,13 +654,21 @@ class AviopecAdminService:
         )
         self.personnel.add_authorization(row)
         self.findings.flush()
+        after = self.authorization_out(row, username=username).model_dump(mode="json")
         self.events.emit(
             session=session,
             event_type="AUTHORIZATION_GRANTED",
             entity_type="authorization",
             entity_id=row.id,
             summary=f"{auth_type} authorization granted to {username}",
-            after=self.authorization_out(row, username=username).model_dump(mode="json"),
+            after=after,
+            metadata={
+                "auth_type": auth_type,
+                "status": status,
+                "subject_username": username,
+                "facility_id": facility_id,
+                "granted_by": session.get("operator"),
+            },
         )
         self._commit(conflict="Authorization create conflicted")
         self.db.refresh(row)
@@ -640,13 +677,18 @@ class AviopecAdminService:
     def update_authorization(
         self, session: dict[str, Any], authorization_id: str, payload: AuthorizationPatchIn
     ) -> AuthorizationOut:
-        org_id = self._org_id(session, None)
+        org_id = self._active_org_id(session)
         row = self.personnel.get_authorization(authorization_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Authorization not found")
         employee = self.personnel.get_employee(row.employee_id)
-        if employee is None or employee.organization_id != org_id:
+        if employee is None:
             raise HTTPException(status_code=404, detail="Authorization not found")
+        deny_foreign_workspace(
+            employee.organization_id,
+            session_org_id=org_id,
+            not_found="Authorization not found",
+        )
         before = self.authorization_out(row, username=employee.user_username or "").model_dump(mode="json")
         data = payload.model_dump(exclude_unset=True)
         if "auth_type" in data and data["auth_type"]:
@@ -665,13 +707,20 @@ class AviopecAdminService:
         if "scope" in data:
             row.scope = data["scope"] or ""
         if "facility_id" in data:
-            row.facility_id = data["facility_id"] or None
+            row.facility_id = self._resolve_grant_facility(org_id, data["facility_id"])
+        self._require_grant_recipient(
+            org_id,
+            employee.user_username or "",
+            require_active=(row.status or "").strip().lower() == "active",
+        )
+        self._require_actor_facility_access(session, org_id, row.facility_id)
         self._reject_self_certifying_grant(
             session,
             employee.user_username or "",
             row.auth_type,
             row.status,
         )
+        after = self.authorization_out(row, username=employee.user_username or "").model_dump(mode="json")
         self.events.emit(
             session=session,
             event_type="AUTHORIZATION_UPDATED",
@@ -679,7 +728,14 @@ class AviopecAdminService:
             entity_id=row.id,
             summary=f"Authorization {row.auth_type} updated for {employee.user_username}",
             before=before,
-            after=self.authorization_out(row, username=employee.user_username or "").model_dump(mode="json"),
+            after=after,
+            metadata={
+                "auth_type": row.auth_type,
+                "status": row.status,
+                "subject_username": employee.user_username,
+                "facility_id": row.facility_id,
+                "granted_by": session.get("operator"),
+            },
         )
         self._commit(conflict="Authorization update conflicted")
         self.db.refresh(row)

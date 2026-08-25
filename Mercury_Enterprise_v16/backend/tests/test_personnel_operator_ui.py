@@ -110,6 +110,8 @@ def test_loaders_and_types_employee_objects() -> None:
     assert "personnelOpsCacheKeys" in engine
     assert "openPersonnel" in engine
     assert "runLocked" in ops
+    assert "wePersAuthForm" not in ops
+    assert "/personnel/employees/${encodeURIComponent(values.employee_id)}/authorizations" not in ops
     assert '@router.get("/employees/{employee_id}/stamps"' in router
     get_pos = router.index('@router.get("/employees/{employee_id}/stamps"')
     post_pos = router.index('@router.post("/employees/{employee_id}/stamps"')
@@ -251,7 +253,7 @@ def test_operator_create_employee_qualification_and_stamp() -> None:
         f"/api/v1/personnel/employees/{emp_id}/authorizations",
         json={"auth_type": "independent_inspection", "scope": "ATA 71"},
     )
-    assert auth.status_code == 201, auth.text
+    assert auth.status_code == 403, auth.text
     stamp = client.post(
         f"/api/v1/personnel/employees/{emp_id}/stamps",
         json={"stamp_code": f"ST-{suffix}", "label": "UI stamp"},
@@ -267,3 +269,9 @@ def test_operator_create_employee_qualification_and_stamp() -> None:
     assert again.status_code == 201, again.text
     stamps = client.get(f"/api/v1/personnel/employees/{emp_id}/stamps").json()
     assert len(stamps) >= 2
+    updated = client.patch(
+        f"/api/v1/personnel/employees/{emp_id}",
+        json={"position_title": "AME Line", "email": f"ui-{suffix}-upd@example.invalid"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["position_title"] == "AME Line"

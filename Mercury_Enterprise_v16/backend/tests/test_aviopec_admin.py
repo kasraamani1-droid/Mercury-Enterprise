@@ -92,6 +92,11 @@ def login_admin() -> None:
     assert switched.status_code == 200, switched.text
 
 
+def login_grantor() -> None:
+    """Supervisor overlay holds authorization.grant; Administrator does not."""
+    login("aviopec-supervisor")
+
+
 def _restore_numbering() -> None:
     login_admin()
     response = client.patch(
@@ -405,6 +410,7 @@ def test_expired_inspector_authorization_denied():
     auth_id = next(row["id"] for row in auths.json() if row["auth_type"] in {"inspector", "independent_inspection", "aca"})
     past = (datetime.now(timezone.utc) - timedelta(days=1)).replace(tzinfo=None).isoformat()
     try:
+        login_grantor()
         expired = client.patch(f"{ADMIN}/authorizations/{auth_id}", json={"expires_at": past, "status": "active"})
         assert expired.status_code == 200, expired.text
         cycle_id = _submitted_inspection(finding["id"])["id"]
@@ -412,7 +418,7 @@ def test_expired_inspector_authorization_denied():
         denied = client.post(f"/api/v1/inspections/{cycle_id}/accept", json={"confirm": True})
         assert denied.status_code == 403, denied.text
     finally:
-        login_admin()
+        login_grantor()
         client.patch(f"{ADMIN}/authorizations/{auth_id}", json={"expires_at": None, "status": "active"})
 
 
@@ -469,15 +475,16 @@ def test_permission_without_authorization_and_authorization_without_permission()
     stamp_id = next(row["id"] for row in auths if row["auth_type"] in {"stamp", "maintenance_signoff", "aca"})
     past = (datetime.now(timezone.utc) - timedelta(days=1)).replace(tzinfo=None).isoformat()
     try:
+        login_grantor()
         client.patch(f"{ADMIN}/authorizations/{stamp_id}", json={"expires_at": past, "status": "active"})
         login("aviopec-tech")
         denied = client.post(f"/api/v1/work-items/{work_id}/sign", json={"confirm": True})
         assert denied.status_code == 403, denied.text
     finally:
-        login_admin()
+        login_grantor()
         client.patch(f"{ADMIN}/authorizations/{stamp_id}", json={"expires_at": None, "status": "active"})
 
-    login_admin()
+    login_grantor()
     granted = client.post(
         f"{ADMIN}/personnel/aviopec-viewer/authorizations",
         json={"auth_type": "INSPECTOR", "status": "active", "notes": "auth without permission"},

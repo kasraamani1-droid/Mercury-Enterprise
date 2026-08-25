@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..aviopec.eligibility import PersonnelEligibility
 from ..org.service import OrganizationService
 from ..org.workspace import require_requested_org
 from .models import (
@@ -514,16 +515,13 @@ class PersonnelService:
         atype = payload.auth_type.strip().lower()
         if atype not in AUTH_TYPES:
             raise HTTPException(status_code=400, detail="Invalid authorization type")
-        if (employee.user_username or "") == username and atype in {
-            "aca",
-            "independent_inspection",
-            "stamp",
-            "supervisor",
-            "records_controller",
-        }:
+        if atype in PersonnelEligibility.CERTIFYING_AUTH_TYPES:
             raise HTTPException(
                 status_code=403,
-                detail="Administrators cannot self-grant certifying authority",
+                detail=(
+                    "Certifying authorization can only be granted through the "
+                    "privileged authorization API"
+                ),
             )
         row = PersonnelAuthorization(
             employee_id=employee.id,

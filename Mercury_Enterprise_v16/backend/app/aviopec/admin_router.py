@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..findings.authz import AviopecAuthz
+from ..org.workspace import require_active_workspace
 from ..security.controlled_actions import require_controlled_action
 from . import permissions as P
 from .admin_service import AviopecAdminService
@@ -66,6 +67,13 @@ def require_facility_manage(request: Request, db: Session = Depends(get_db)) -> 
 def require_user_manage(request: Request, db: Session = Depends(get_db)) -> dict[str, datetime | str]:
     session = _session(request)
     _authz(db).require(session, P.USER_MANAGE)
+    return session
+
+
+def require_certifying_grant(request: Request, db: Session = Depends(get_db)) -> dict[str, datetime | str]:
+    session = _session(request)
+    require_active_workspace(session_org_id=str(session.get("organization_id") or ""))
+    _authz(db).require(session, P.AUTHORIZATION_GRANT)
     return session
 
 
@@ -178,9 +186,11 @@ def list_personnel_authorizations(
 def create_personnel_authorization(
     username: str,
     payload: AuthorizationIn,
+    request: Request,
     db: Session = Depends(get_db),
-    session: dict[str, Any] = Depends(require_user_manage),
+    session: dict[str, Any] = Depends(require_certifying_grant),
 ) -> AuthorizationOut:
+    require_controlled_action(request, session, db, "authorization.grant")
     return _admin(db).create_authorization(session, username, payload)
 
 
@@ -188,9 +198,11 @@ def create_personnel_authorization(
 def patch_authorization(
     authorization_id: str,
     payload: AuthorizationPatchIn,
+    request: Request,
     db: Session = Depends(get_db),
-    session: dict[str, Any] = Depends(require_user_manage),
+    session: dict[str, Any] = Depends(require_certifying_grant),
 ) -> AuthorizationOut:
+    require_controlled_action(request, session, db, "authorization.grant")
     return _admin(db).update_authorization(session, authorization_id, payload)
 
 

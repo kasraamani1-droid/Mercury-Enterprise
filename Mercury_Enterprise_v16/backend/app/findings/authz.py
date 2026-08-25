@@ -1,8 +1,8 @@
 """AVIOPEC permission overlay — session RBAC intersected with operational role profile.
 
 Administrator is an administrative role. It never implies aviation
-certifying permissions (work.sign, inspection.accept/reject). Mercury
-session ``*`` is mapped to ADMIN_OPS_PERMISSIONS only.
+certifying permissions (work.sign, inspection.accept/reject,
+authorization.grant). Mercury session ``*`` is mapped to ADMIN_OPS_PERMISSIONS only.
 """
 
 from __future__ import annotations

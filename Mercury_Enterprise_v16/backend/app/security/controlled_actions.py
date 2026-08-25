@@ -30,6 +30,7 @@ CONTROLLED_ACTIONS: dict[str, str] = {
     "numbering.update": "Numbering-rule change",
     "inspection_policy.update": "Inspection-policy change",
     "technical_record.amend": "Technical record amendment",
+    "authorization.grant": "Certifying authorization grant or change",
 }
 
 
