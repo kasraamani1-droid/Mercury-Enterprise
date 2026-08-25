@@ -26,8 +26,44 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+_RATE_LIMIT_DISABLE_WORDS = frozenset({"0", "unlimited", "disabled", "false", "off", "none"})
+
+
+def parse_rate_limit_value(raw: str | None, default: int, *, strict: bool = False) -> int:
+    """Parse a rate-limit setting. Disable synonyms become 0 (rejected in production)."""
+    if raw is None:
+        if strict:
+            raise ValueError("Rate limit value is required")
+        return default
+    stripped = raw.strip()
+    if not stripped:
+        if strict:
+            raise ValueError("Rate limit value is required")
+        return default
+    if stripped.lower() in _RATE_LIMIT_DISABLE_WORDS:
+        return 0
+    try:
+        value = int(stripped)
+    except ValueError:
+        if strict:
+            raise
+        return default
+    if value < 0:
+        return 0
+    return value
+
+
+def _rate_limit_env(name: str, default: int) -> int:
+    return parse_rate_limit_value(os.getenv(name), default)
+
+
 def _is_production(environment: str) -> bool:
     return environment.strip().lower() in {"production", "prod"}
+
+
+def environment_is_security_sensitive(environment: str | None = None, https_enabled: bool = False) -> bool:
+    """Production or HTTPS: request-boundary controls fail closed."""
+    return _is_production(str(environment or "")) or bool(https_enabled)
 
 
 OIDC_CALLBACK_PATH = "/api/v1/auth/oidc/callback"
@@ -97,6 +133,8 @@ class Settings:
     db_max_overflow: int = _int("MERCURY_DB_MAX_OVERFLOW", 10)
     db_pool_recycle: int = _int("MERCURY_DB_POOL_RECYCLE", 1800)
     cors_origins: list[str] = None  # type: ignore[assignment]
+    csrf_origins: list[str] = None  # type: ignore[assignment]
+    trusted_proxies: list[str] = None  # type: ignore[assignment]
     api_key: str = os.getenv("MERCURY_API_KEY", "")  # Optional machine auth via X-API-Key when set.
     seed_demo_data: bool = False
     auth_operator: str = os.getenv("MERCURY_AUTH_OPERATOR", "operator")
@@ -132,8 +170,8 @@ class Settings:
     domain: str = os.getenv("DOMAIN", "")
     https_enabled: bool = False
     letsencrypt_email: str = os.getenv("LETSENCRYPT_EMAIL", "")
-    rate_limit_login_per_minute: int = _int("MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE", 10)
-    rate_limit_api_per_minute: int = _int("MERCURY_RATE_LIMIT_API_PER_MINUTE", 300)
+    rate_limit_login_per_minute: int = _rate_limit_env("MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE", 10)
+    rate_limit_api_per_minute: int = _rate_limit_env("MERCURY_RATE_LIMIT_API_PER_MINUTE", 300)
     build_version: str = os.getenv("MERCURY_BUILD_VERSION", os.getenv("MERCURY_VERSION", "16.0.0"))
     redis_url: str = os.getenv("REDIS_URL", "")
     redis_required: bool = _bool("REDIS_REQUIRED", False)
@@ -147,6 +185,12 @@ class Settings:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "cors_origins", _csv("MERCURY_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
+        # CSRF catalog is independent but defaults to the same exact origin list.
+        if os.getenv("MERCURY_CSRF_ORIGINS") is None:
+            object.__setattr__(self, "csrf_origins", list(self.cors_origins))
+        else:
+            object.__setattr__(self, "csrf_origins", _csv("MERCURY_CSRF_ORIGINS", ""))
+        object.__setattr__(self, "trusted_proxies", _csv("MERCURY_TRUSTED_PROXIES", ""))
         # Never embed a demo/default password in the application binary/config defaults.
         object.__setattr__(self, "auth_password", os.getenv("MERCURY_AUTH_PASSWORD") or "")
         object.__setattr__(self, "jwt_secret", os.getenv("JWT_SECRET") or "")
@@ -271,6 +315,40 @@ class Settings:
             raise RuntimeError("MERCURY_CORS_ORIGINS must not include a wildcard when credentials are used.")
         if (production or https_enabled) and any(item.strip() == "*" for item in cors_origins):
             raise RuntimeError("Production CORS must not use a wildcard origin.")
+        samesite = str(getattr(self, "session_cookie_samesite", "lax") or "lax").strip().lower()
+        cookie_secure = bool(getattr(self, "session_cookie_secure", False))
+        if samesite == "none" and not cookie_secure:
+            raise RuntimeError(
+                "SameSite=None requires Secure cookies (refusing unsafe session cookie)."
+            )
+        data = getattr(self, "__dict__", {}) or {}
+        if "rate_limit_login_per_minute" in data:
+            login_limit = int(data.get("rate_limit_login_per_minute") or 0)
+        else:
+            login_limit = 10
+        if "rate_limit_api_per_minute" in data:
+            api_limit = int(data.get("rate_limit_api_per_minute") or 0)
+        else:
+            api_limit = 300
+        if production or https_enabled:
+            if login_limit <= 0 or api_limit <= 0:
+                raise RuntimeError(
+                    "MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE and MERCURY_RATE_LIMIT_API_PER_MINUTE "
+                    "must be positive integers in production/HTTPS (0/unlimited/disabled are refused)."
+                )
+            import ipaddress as _ipaddress
+
+            for item in getattr(self, "trusted_proxies", []) or []:
+                raw = str(item or "").strip()
+                if not raw:
+                    continue
+                try:
+                    if "/" in raw:
+                        _ipaddress.ip_network(raw, strict=False)
+                    else:
+                        _ipaddress.ip_address(raw)
+                except ValueError as exc:
+                    raise RuntimeError(f"Invalid MERCURY_TRUSTED_PROXIES entry: {raw}") from exc
         if https_enabled:
             for origin in cors_origins:
                 if origin.startswith("http://") and "localhost" not in origin and "127.0.0.1" not in origin:

@@ -6,6 +6,7 @@ from collections import defaultdict, deque
 from typing import Any
 
 from ..core.config import settings
+from .client_ip import resolve_client_ip
 
 
 class RateLimitStoreUnavailable(Exception):
@@ -160,12 +161,22 @@ class CompositeRateLimiter:
 rate_limiter = CompositeRateLimiter()
 
 
-def client_key(request_client_host: str | None, forwarded_for: str | None) -> str:
-    if forwarded_for:
-        first = forwarded_for.split(",")[0].strip()
-        if first:
-            return first
-    return request_client_host or "unknown"
+def client_key(
+    request_client_host: str | None,
+    forwarded_for: str | None,
+    *,
+    forwarded: str | None = None,
+    x_real_ip: str | None = None,
+    trusted_proxies: list[str] | None = None,
+) -> str:
+    """Rate-limit identity. Forwarded headers apply only from a trusted proxy peer."""
+    return resolve_client_ip(
+        request_client_host,
+        x_forwarded_for=forwarded_for,
+        forwarded=forwarded,
+        x_real_ip=x_real_ip,
+        trusted_proxies=trusted_proxies,
+    )
 
 
 def is_probe_path(path: str) -> bool:

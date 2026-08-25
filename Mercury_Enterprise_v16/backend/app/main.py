@@ -60,7 +60,8 @@ from .schemas import (
 from .security.authorization import Role
 from .security.runtime_authz import require_allowed
 from .security.operators import authenticate_credentials, hash_password, operator_store
-from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, client_key, rate_limiter
+from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, rate_limiter
+from .security.client_ip import resolve_client_ip_from_request
 from .security.oidc import oidc_service, public_auth_config
 from .security.mfa import (
     deny_if_mfa_pending,
@@ -222,7 +223,33 @@ def _record_login_rate_limit_audit() -> None:
         finally:
             db.close()
     except Exception:
-        logger.exception("Failed to record rate-limited login audit")
+            logger.exception("Failed to record rate-limited login audit")
+
+
+def _record_csrf_rejection_audit() -> None:
+    """Record CSRF rejection without cookies, tokens, or request headers."""
+    try:
+        db = SessionLocal()
+        try:
+            record_audit(
+                db,
+                action=ACTION_SECURITY_EVENT,
+                actor="unknown",
+                actor_role="",
+                organization_id="",
+                site_id="",
+                target_type="csrf",
+                target_id="origin",
+                source="api",
+                outcome="failure",
+                origin="system",
+                details="csrf_origin_rejected",
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Failed to record CSRF origin rejection audit")
 
 
 def seed_organizations() -> None:
@@ -447,13 +474,17 @@ def _auth_login_payload(session_id: str, operator: str, auth_method: str, expire
 
 
 def _set_session_cookie(response: Response, session_id: str) -> None:
+    samesite = (settings.session_cookie_samesite or "lax").strip().lower()
+    secure = bool(settings.session_cookie_secure)
+    if samesite == "none" and not secure:
+        raise RuntimeError("SameSite=None requires Secure cookies (refusing unsafe session cookie).")
     response.set_cookie(
         key=settings.session_cookie_name,
         value=session_id,
         max_age=settings.session_ttl_seconds,
         httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite=settings.session_cookie_samesite,
+        secure=secure,
+        samesite=samesite,
         path="/",
     )
 
@@ -897,7 +928,14 @@ if settings.https_enabled and (settings.domain or "").strip():
 
 @app.middleware("http")
 async def csrf_origin_guard(request: Request, call_next):
-    if csrf_blocked(request, cors_origins=settings.cors_origins, domain=settings.domain):
+    if csrf_blocked(
+        request,
+        cors_origins=settings.cors_origins,
+        csrf_origins=list(getattr(settings, "csrf_origins", None) or settings.cors_origins),
+        domain=settings.domain,
+        cookie_name=settings.session_cookie_name,
+    ):
+        _record_csrf_rejection_audit()
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": "CSRF origin rejected"})
     return await call_next(request)
 
@@ -911,7 +949,7 @@ async def rate_limit_requests(request: Request, call_next):
             if bucket == "login"
             else settings.rate_limit_api_per_minute
         )
-        key = f"{bucket}:{client_key(request.client.host if request.client else None, request.headers.get('x-forwarded-for'))}"
+        key = f"{bucket}:{resolve_client_ip_from_request(request)}"
         try:
             allowed = rate_limiter.allow(key, limit=limit, window_seconds=60.0)
         except RateLimitStoreUnavailable:

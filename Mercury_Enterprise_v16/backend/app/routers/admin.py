@@ -19,7 +19,7 @@ from ..audit import (
 )
 from ..connectors.manager import connector_manager
 from ..core import metrics as metrics_mod
-from ..core.config import settings
+from ..core.config import environment_is_security_sensitive, parse_rate_limit_value, settings
 from ..core.health import build_health_payload
 from ..database import get_db
 from ..security.authorization import Role, has_permissions
@@ -83,9 +83,15 @@ def _apply_runtime_config(key: str, value: str) -> None:
         level_name = value.strip().upper() or "INFO"
         logging.getLogger().setLevel(getattr(logging, level_name, logging.INFO))
     elif key == "MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE":
-        object.__setattr__(settings, "rate_limit_login_per_minute", max(0, int(value)))
+        parsed = parse_rate_limit_value(value, 0, strict=True)
+        if environment_is_security_sensitive(settings.environment, settings.https_enabled) and parsed <= 0:
+            raise ValueError("Rate limits cannot be disabled in production/HTTPS")
+        object.__setattr__(settings, "rate_limit_login_per_minute", parsed)
     elif key == "MERCURY_RATE_LIMIT_API_PER_MINUTE":
-        object.__setattr__(settings, "rate_limit_api_per_minute", max(0, int(value)))
+        parsed = parse_rate_limit_value(value, 0, strict=True)
+        if environment_is_security_sensitive(settings.environment, settings.https_enabled) and parsed <= 0:
+            raise ValueError("Rate limits cannot be disabled in production/HTTPS")
+        object.__setattr__(settings, "rate_limit_api_per_minute", parsed)
 
 
 @router.get("/admin/system")
