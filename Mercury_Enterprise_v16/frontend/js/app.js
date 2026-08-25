@@ -191,9 +191,16 @@ async function onOrganizationChange(event){
   window.__aviopecSelectedFinding = "";
   try {
     const store = await import("./workspace-engine/store.js?v=ops-ux10");
-    store.clearRecentObjects();
+    if (typeof store.clearTenantScopedState === "function") store.clearTenantScopedState();
+    else store.clearRecentObjects();
   } catch {
     /* ignore local cache clear */
+  }
+  try {
+    const prefs = await import("./ux2/prefs.js?v=ops-ux10");
+    prefs.clearTenantChrome();
+  } catch {
+    /* ignore tenant chrome clear */
   }
   window.dispatchEvent(new Event("aviopec-nav"));
   if (/^#\/object\//.test(location.hash || "")) {

@@ -15,6 +15,7 @@ from ..components.models import ComponentInstallationHistory
 from ..components.repository import ComponentRepository
 from ..fleet.repository import FleetRepository
 from ..org.service import OrganizationService
+from ..org.workspace import require_requested_org
 from ..personnel.repository import PersonnelRepository
 from ..publications.repository import PublicationRepository
 from ..security.operators import operator_store
@@ -250,7 +251,7 @@ class MaintenanceService:
         session_org_id: str,
         requested_org_id: str | None,
     ) -> str:
-        org_id = (requested_org_id or session_org_id).strip()
+        org_id = require_requested_org(session_org_id=session_org_id, requested_org_id=requested_org_id)
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=org_id)
         return org_id
 
@@ -421,7 +422,7 @@ class MaintenanceService:
         row = self.repo.get_task(task_id, for_update=for_update, with_events=with_events)
         if row is None:
             raise HTTPException(status_code=404, detail="Maintenance task not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
         return row
 
     # --- fault codes ---

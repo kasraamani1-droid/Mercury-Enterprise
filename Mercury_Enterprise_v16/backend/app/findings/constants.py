@@ -192,12 +192,13 @@ ALL_OPS_PERMISSIONS = frozenset(
     }
 )
 
-# Aviation certifying permissions are never implied by Administrator / * .
+# Aviation certifying / controlled-record permissions are never implied by Administrator / * .
 CERTIFYING_PERMISSIONS = frozenset(
     {
         PERM_WORK_SIGN,
         PERM_INSPECTION_ACCEPT,
         PERM_INSPECTION_REJECT,
+        PERM_RECORD_AMEND,
     }
 )
 ADMIN_OPS_PERMISSIONS = ALL_OPS_PERMISSIONS - CERTIFYING_PERMISSIONS
@@ -241,6 +242,7 @@ SUPERVISOR_PERMS = TECHNICIAN_PERMS | frozenset(
         "aircraft.create",
         PERM_OEM_MANAGE,
         PERM_TECH_REF_LINK,
+        PERM_RECORD_AMEND,
     }
 )
 

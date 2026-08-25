@@ -42,14 +42,26 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def interactive_mfa_required() -> bool:
-    """MFA is baseline on production/HTTPS. Explicit env forces it on in other envs.
+_DEV_ENVIRONMENTS = frozenset({"development", "dev", "test", "testing"})
+_STAGING_ENVIRONMENTS = frozenset({"staging", "stage", "preprod"})
 
-    Production and HTTPS cannot disable MFA. MERCURY_MFA_REQUIRED is not a paid flag.
+
+def interactive_mfa_required() -> bool:
+    """MFA is fail-closed outside explicit local development/test.
+
+    Production, HTTPS, staging, and unrecognized environments always require MFA.
+    MERCURY_MFA_REQUIRED cannot disable MFA in those environments. Development and
+    test may enable it with MERCURY_MFA_REQUIRED=true; absence of the variable
+    never turns MFA off in production.
     """
+    env = (settings.environment or "").strip().lower()
     if _is_production(settings.environment) or bool(settings.https_enabled):
         return True
-    return os.getenv("MERCURY_MFA_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+    if env in _STAGING_ENVIRONMENTS:
+        return True
+    if env in _DEV_ENVIRONMENTS:
+        return os.getenv("MERCURY_MFA_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+    return True
 
 
 def step_up_ttl_seconds() -> int:

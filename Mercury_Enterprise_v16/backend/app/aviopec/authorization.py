@@ -61,7 +61,12 @@ def resolve_tenant_org_id(
     if requested != session_org:
         if allow_admin_create and org.is_platform_admin(username, role):
             if as_404:
-                org.assert_resource_visible(username=username, session_role=role, organization_id=requested)
+                org.assert_resource_visible(
+                    username=username,
+                    session_role=role,
+                    organization_id=requested,
+                    session_org_id=session_org,
+                )
             else:
                 org.assert_org_access(username=username, session_role=role, organization_id=requested)
             return requested
@@ -72,7 +77,12 @@ def resolve_tenant_org_id(
             detail="Active workspace does not match requested organization",
         )
     if as_404:
-        org.assert_resource_visible(username=username, session_role=role, organization_id=session_org)
+        org.assert_resource_visible(
+            username=username,
+            session_role=role,
+            organization_id=session_org,
+            session_org_id=session_org,
+        )
     else:
         org.assert_org_access(username=username, session_role=role, organization_id=session_org)
     return session_org

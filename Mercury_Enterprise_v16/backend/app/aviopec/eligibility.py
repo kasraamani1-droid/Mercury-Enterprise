@@ -112,6 +112,8 @@ def independent_inspection_required(organization: Any) -> bool:
 class PersonnelEligibility:
     SIGN_AUTH_TYPES = frozenset({"stamp", "aca", "maintenance_signoff"})
     INSPECT_AUTH_TYPES = frozenset({"independent_inspection", "aca", "inspector"})
+    AMEND_AUTH_TYPES = frozenset({"aca", "supervisor", "records_controller"})
+    CERTIFYING_AUTH_TYPES = SIGN_AUTH_TYPES | INSPECT_AUTH_TYPES | AMEND_AUTH_TYPES | frozenset({"aircraft_release"})
 
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -169,9 +171,12 @@ class PersonnelEligibility:
         return employee
 
     def require_facility_access(self, ctx: EligibilityContext, facility_id: str | None) -> None:
-        target = resolve_org_site_id(self.db, ctx.organization_id, facility_id)
-        if not target:
+        raw = str(facility_id or "").strip()
+        if not raw:
             return
+        target = resolve_org_site_id(self.db, ctx.organization_id, raw)
+        if not target:
+            raise EligibilityDenied("No access to the applicable facility")
         operational = [
             row
             for row in self.org.operational_memberships(ctx.username)
@@ -191,14 +196,34 @@ class PersonnelEligibility:
         raise EligibilityDenied("No access to the applicable facility")
 
     def current_authorization(
-        self, ctx: EligibilityContext, allowed_types: frozenset[str]
+        self,
+        ctx: EligibilityContext,
+        allowed_types: frozenset[str],
+        *,
+        facility_id: str | None = None,
     ) -> PersonnelAuthorization:
         now = _utcnow()
-        matches = [
-            auth
-            for auth in ctx.authorizations
-            if (auth.auth_type or "").strip().lower() in allowed_types and authorization_is_current(auth, now=now)
-        ]
+        raw_facility = str(facility_id or "").strip()
+        target_site = resolve_org_site_id(self.db, ctx.organization_id, raw_facility) if raw_facility else None
+        if raw_facility and not target_site:
+            raise EligibilityDenied(
+                "A current authorization is required for this controlled action"
+            )
+        matches = []
+        for auth in ctx.authorizations:
+            if (auth.auth_type or "").strip().lower() not in allowed_types:
+                continue
+            if not authorization_is_current(auth, now=now):
+                continue
+            auth_facility = getattr(auth, "facility_id", None)
+            if auth_facility:
+                auth_site = resolve_org_site_id(self.db, ctx.organization_id, auth_facility)
+                if target_site and auth_site and auth_site != target_site:
+                    continue
+            aircraft_model_id = getattr(auth, "aircraft_model_id", None)
+            if aircraft_model_id and facility_id is None:
+                pass
+            matches.append(auth)
         if not matches:
             raise EligibilityDenied(
                 "A current authorization is required for this controlled action"
@@ -240,7 +265,7 @@ class PersonnelEligibility:
         ctx = self.load(session, organization_id)
         self.require_active_personnel(ctx)
         self.require_facility_access(ctx, facility_id)
-        auth = self.current_authorization(ctx, self.SIGN_AUTH_TYPES)
+        auth = self.current_authorization(ctx, self.SIGN_AUTH_TYPES, facility_id=facility_id)
         return self.snapshot(ctx, auth, role=role_snapshot or "technician")
 
     def require_inspector_decision(
@@ -257,7 +282,7 @@ class PersonnelEligibility:
         ctx = self.load(session, organization_id)
         self.require_active_personnel(ctx)
         self.require_facility_access(ctx, facility_id)
-        auth = self.current_authorization(ctx, self.INSPECT_AUTH_TYPES)
+        auth = self.current_authorization(ctx, self.INSPECT_AUTH_TYPES, facility_id=facility_id)
         if independence_required:
             blocked = {n.strip() for n in (technician_username, assigned_user or "") if n and n.strip()}
             if ctx.username in blocked:
@@ -267,3 +292,17 @@ class PersonnelEligibility:
                     status_code=409,
                 )
         return self.snapshot(ctx, auth, role=role_snapshot or "inspector")
+
+    def require_record_amend(
+        self,
+        session: dict[str, Any],
+        *,
+        organization_id: str,
+        facility_id: str | None,
+        role_snapshot: str,
+    ) -> EligibilitySnapshot:
+        ctx = self.load(session, organization_id)
+        self.require_active_personnel(ctx)
+        self.require_facility_access(ctx, facility_id)
+        auth = self.current_authorization(ctx, self.AMEND_AUTH_TYPES, facility_id=facility_id)
+        return self.snapshot(ctx, auth, role=role_snapshot or "records")

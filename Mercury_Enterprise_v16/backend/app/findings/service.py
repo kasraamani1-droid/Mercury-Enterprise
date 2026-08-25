@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from ..aviopec.eligibility import PersonnelEligibility, independent_inspection_required
+from ..aviopec.facility_scope import resolve_org_site_id
 from ..aviopec.workflow import IllegalFindingTransition, transition_finding_status
 from ..fleet.repository import FleetRepository
 from ..models import uid
@@ -652,9 +653,11 @@ class FindingsService:
         facility_id = (payload.facility_id or str(session.get("site_id") or "")).strip()
         if not facility_id:
             raise HTTPException(status_code=400, detail="facility_id is required")
-        site = self.org.repo.get_site(facility_id)
+        resolved = resolve_org_site_id(self.db, org_id, facility_id)
+        site = self.org.repo.get_site(resolved) if resolved else None
         if site is None or site.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Facility not found")
+        facility_id = site.id
         aircraft = self.fleet.get_aircraft(payload.aircraft_id)
         if aircraft is None or aircraft.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Aircraft not found")
@@ -1808,8 +1811,13 @@ class FindingsService:
         reason = payload.reason.strip()
         if not reason:
             raise HTTPException(status_code=400, detail="Amendment reason is required")
-        ctx = self.eligibility.load(session, org_id)
-        self.eligibility.require_active_personnel(ctx)
+        finding = self.repo.get_finding(row.finding_id)
+        snap = self.eligibility.require_record_amend(
+            session,
+            organization_id=org_id,
+            facility_id=finding.facility_id if finding else None,
+            role_snapshot="records",
+        )
         latest = self.repo.latest_technical_record_revision(row.finding_id)
         revision = int(payload.revision or (latest.revision if latest is not None else 1))
         actor = str(session.get("operator") or "")
@@ -1843,7 +1851,7 @@ class FindingsService:
             amended_value=amended_value,
             reason=reason,
             actor_username=actor,
-            actor_user_id=str(session.get("user_id") or ctx.user_id or ""),
+            actor_user_id=str(session.get("user_id") or snap.user_id or ""),
             occurred_at=now,
         )
         self.repo.add(amendment)

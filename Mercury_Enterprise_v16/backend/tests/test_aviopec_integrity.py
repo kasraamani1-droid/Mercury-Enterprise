@@ -284,7 +284,7 @@ def test_duplicate_amendment_does_not_create_two_rows():
     accepted = client.post(f"/api/v1/inspections/{cycle_id}/accept", json={"confirm": True})
     assert accepted.status_code == 200, accepted.text
     record_id = _detail(finding_id)["technical_record"]["id"]
-    login("aviopec-admin")
+    login("aviopec-supervisor")
     switched = client.post(
         "/api/v1/auth/context",
         json={"organization_id": DEMO_ORG_ID, "site_id": DEMO_SITE_ID},

@@ -1,0 +1,64 @@
+"""Active-workspace binding for tenant-owned operational data.
+
+Membership in an organization is not enough to read or mutate another
+organization's records. Request handling binds the session's active
+organization; resource visibility then 404s when the row belongs to a
+different workspace.
+
+Do not use this helper for the organization directory / workspace switcher.
+Those flows must keep using membership checks (assert_org_access).
+"""
+
+from __future__ import annotations
+
+from contextvars import ContextVar, Token
+
+from fastapi import HTTPException, status
+
+_active_org: ContextVar[str] = ContextVar("mercury_active_workspace_org", default="")
+
+
+def bind_active_workspace(organization_id: str | None) -> Token:
+    return _active_org.set(str(organization_id or "").strip())
+
+
+def reset_active_workspace(token: Token | None) -> None:
+    if token is None:
+        return
+    _active_org.reset(token)
+
+
+def active_workspace_org() -> str:
+    return _active_org.get() or ""
+
+
+def require_requested_org(*, session_org_id: str, requested_org_id: str | None) -> str:
+    """Resolve a list/create org id to the active workspace only."""
+    session_org = (session_org_id or active_workspace_org() or "").strip()
+    requested = (requested_org_id or session_org).strip()
+    if not session_org:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="organization_id required")
+    if requested != session_org:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Active workspace does not match requested organization",
+        )
+    return session_org
+
+
+def deny_foreign_workspace(
+    organization_id: str | None,
+    *,
+    session_org_id: str | None = None,
+    not_found: str = "Not found",
+) -> None:
+    """404 when a resource org does not match the bound active workspace.
+
+    Prefer the explicit session organization id. ContextVar is a fallback for
+    async middleware-bound HTTP requests; it is not sufficient alone because
+    FastAPI runs sync dependencies and endpoints on different threadpool workers.
+    """
+    active = str(session_org_id or "").strip() or active_workspace_org()
+    org_id = str(organization_id or "").strip()
+    if active and org_id != active:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)

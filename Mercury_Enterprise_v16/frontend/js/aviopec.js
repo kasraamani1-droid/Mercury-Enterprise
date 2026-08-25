@@ -154,7 +154,8 @@ function statusChip(status) {
 }
 
 function can(perm) {
-  return Boolean(profile?.permissions?.includes(perm) || profile?.session_role === "Administrator");
+  const granted = Array.isArray(profile?.permissions) ? profile.permissions : [];
+  return granted.includes(perm);
 }
 
 function currentUser() {

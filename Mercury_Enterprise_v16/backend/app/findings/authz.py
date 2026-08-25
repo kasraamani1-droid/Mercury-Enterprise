@@ -68,13 +68,14 @@ class AviopecAuthz:
         if profile is not None and (profile.status or "").strip().lower() != "active":
             return set()
         granted = set(SESSION_ROLE_OPS_PERMS.get(role, set()))
-        if profile is not None:
+        if role == "Administrator":
+            # Platform / session Administrator never receives aviation certifying
+            # permissions, even when an operational overlay profile exists.
+            granted = set(ADMIN_OPS_PERMISSIONS)
+        elif profile is not None:
             role_key = (profile.aviopec_role or "").lower()
             overlay = set(ROLE_PERMISSIONS.get(role_key, set()))
-            if role == "Administrator":
-                granted = set(ADMIN_OPS_PERMISSIONS) | (overlay & CERTIFYING_PERMISSIONS)
-            else:
-                granted = granted & overlay if overlay else overlay
+            granted = granted & overlay if overlay else overlay
         return _expand(granted)
 
     def allows(self, session: dict[str, Any], permission: str) -> bool:
@@ -93,7 +94,7 @@ class AviopecAuthz:
             organization_id=str(session.get("organization_id") or ""),
         )
         named = {item for item in extras if item != "*"}
-        expanded_named = _expand(named)
+        expanded_named = _expand(named) - _expand(CERTIFYING_PERMISSIONS)
         if any(candidate in expanded_named for candidate in candidates):
             return True
         certifying = any(candidate in CERTIFYING_PERMISSIONS for candidate in (*candidates, permission))

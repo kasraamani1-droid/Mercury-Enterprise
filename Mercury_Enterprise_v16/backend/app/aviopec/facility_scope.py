@@ -18,24 +18,29 @@ from ..platform.models import PlatformFacility
 
 
 def resolve_org_site_id(db: Session, organization_id: str, facility_id: str | None) -> str | None:
+    """Return the canonical ``org_sites.id`` for this organization, or None.
+
+    Foreign-organization and unknown ids fail closed (None). Callers must not
+    treat an unresolved ``platform_facilities`` id as a second authorization root.
+    """
     target = str(facility_id or "").strip()
     org_id = str(organization_id or "").strip()
     if not target:
         return None
     site = db.get(OrgSite, target)
-    if site is not None and (not org_id or site.organization_id == org_id):
+    if site is not None:
+        if org_id and site.organization_id != org_id:
+            return None
         return site.id
     facility = db.get(PlatformFacility, target)
     if facility is None:
-        return target
+        return None
     if org_id and facility.organization_id != org_id:
-        return target
+        return None
     mapped = str(facility.site_id or "").strip()
     if not mapped:
-        return target
+        return None
     linked = db.get(OrgSite, mapped)
-    if linked is None:
-        return mapped
-    if org_id and linked.organization_id != org_id:
-        return target
+    if linked is None or (org_id and linked.organization_id != org_id):
+        return None
     return linked.id

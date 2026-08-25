@@ -15,9 +15,14 @@ if os.environ.get("MERCURY_TEST_KEEP_DATABASE_URL", "").strip() not in {"1", "tr
     if not _db_url.startswith(("postgresql", "postgres")):
         _test_db = Path(__file__).resolve().parent / "_mercury_pytest.db"
         os.environ["DATABASE_URL"] = f"sqlite:///{_test_db.as_posix()}"
+# Do not inherit a host MERCURY_MFA_REQUIRED=true / HTTPS_ENABLED=true from local
+# demo investigation. Individual MFA tests re-enable those via monkeypatch.
+# Production fail-closed logic is still exercised by those tests.
+os.environ["MERCURY_MFA_REQUIRED"] = "false"
+os.environ["HTTPS_ENABLED"] = "false"
 # Disable app-layer rate limits for the test suite (individual tests re-enable as needed).
-os.environ.setdefault("MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE", "0")
-os.environ.setdefault("MERCURY_RATE_LIMIT_API_PER_MINUTE", "0")
+os.environ["MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE"] = "0"
+os.environ["MERCURY_RATE_LIMIT_API_PER_MINUTE"] = "0"
 os.environ.setdefault("MERCURY_METRICS_ENABLED", "true")
 os.environ.setdefault("MERCURY_AUDIT_API_ACCESS", "false")
 # SQLite cannot hold the request transaction and a second Event Fabric session.

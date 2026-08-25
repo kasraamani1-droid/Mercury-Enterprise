@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..audit import record_audit
 from ..org.service import OrganizationService
+from ..org.workspace import require_requested_org
 from ..security.authorization import PERMISSIONS_BY_ROLE, Role
 from ..shared import ActorContext
 from .models import (
@@ -211,9 +212,10 @@ class PlatformService:
             ) from exc
 
     def resolve_org_id(self, actor: ActorContext, requested_org_id: str | None = None) -> str:
-        org_id = (requested_org_id or actor.organization_id or "").strip()
-        if not org_id:
-            raise HTTPException(status_code=400, detail="Organization is required")
+        org_id = require_requested_org(
+            session_org_id=str(getattr(actor, "organization_id", "") or ""),
+            requested_org_id=requested_org_id,
+        )
         self.org.assert_org_access(
             username=actor.username, session_role=actor.role, organization_id=org_id
         )

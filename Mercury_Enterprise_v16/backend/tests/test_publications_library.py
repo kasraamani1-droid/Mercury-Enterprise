@@ -11,11 +11,22 @@ from app.main import app
 
 client = TestClient(app)
 
+EAST_ORG = "org-aviation-east"
+EAST_SITE = "site-cyul"
+
 
 def login_as(operator: str):
     response = client.post("/api/v1/auth/login", json={"operator": operator, "password": TEST_AUTH_PASSWORD})
     assert response.status_code == 200
     return response.json()
+
+
+def activate_east_workspace() -> None:
+    switched = client.post(
+        "/api/v1/auth/context",
+        json={"organization_id": EAST_ORG, "site_id": EAST_SITE},
+    )
+    assert switched.status_code == 200, switched.text
 
 
 def test_seeded_publication_types_and_library():
@@ -117,6 +128,7 @@ def test_revision_history_and_duplicate_prevention():
     assert len(history.json()) == 2
 
     login_as("admin")
+    activate_east_workspace()
     activated = client.post(f"/api/v1/publications/{pub_id}/revisions/{rev2_id}/activate")
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "current"
@@ -213,6 +225,7 @@ def test_admin_access_control_archive_and_audit():
     pub_id = created.json()["id"]
 
     login_as("admin")
+    activate_east_workspace()
     access = client.post(
         f"/api/v1/publications/{pub_id}/access-classification",
         json={"access_classification": "restricted"},

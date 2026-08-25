@@ -66,3 +66,10 @@ export function setOpenTabs(tabs) {
   writeJson(TABS_KEY, tabs);
   return tabs;
 }
+
+export function clearTenantChrome() {
+  writeJson(TABS_KEY, ["home"]);
+  writeJson(PIN_KEY, []);
+  writeJson(FAV_KEY, []);
+  writeJson(RECENT_KEY, []);
+}

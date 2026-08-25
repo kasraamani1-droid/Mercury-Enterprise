@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..fleet.repository import FleetRepository
 from ..org.service import OrganizationService
+from ..org.workspace import require_requested_org
 from .models import (
     AlternatePart,
     AtaChapter,
@@ -209,7 +210,7 @@ class ComponentService:
         session_org_id: str,
         requested_org_id: str | None,
     ) -> str:
-        org_id = (requested_org_id or session_org_id).strip()
+        org_id = require_requested_org(session_org_id=session_org_id, requested_org_id=requested_org_id)
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=org_id)
         return org_id
 

@@ -78,6 +78,7 @@ from .routers import admin_router, connectors_router, ops_router
 from .org.router import router as org_router
 from .org.service import OrganizationService
 from .org.membership import session_workspace_fields
+from .org.workspace import bind_active_workspace, reset_active_workspace
 from .fleet.router import router as fleet_router
 from .fleet.service import FleetService
 from .components.router import router as components_router
@@ -491,6 +492,7 @@ def require_session(request: Request) -> dict[str, datetime | str]:
     request.state.role = session["role"]
     request.state.organization_id = session["organization_id"]
     request.state.site_id = session["site_id"]
+    bind_active_workspace(session.get("organization_id"))
     deny_if_mfa_pending(request, session)
     return session
 
@@ -937,70 +939,74 @@ async def request_context(request: Request, call_next):
     session = _validate_session(_request_session_id(request))
     user_id = str(session["operator"]) if session else ""
     bind_request_context(request_id=request_id, correlation_id=correlation_id, user_id=user_id)
+    workspace_token = bind_active_workspace(session.get("organization_id") if session else "")
     started = time.perf_counter()
     try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception("Unhandled request error path=%s", request.url.path)
-        metrics_mod.observe_request(
-            method=request.method,
-            path=request.url.path,
-            status_code=500,
-            duration_seconds=time.perf_counter() - started,
-        )
-        return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
-    elapsed = time.perf_counter() - started
-    elapsed_ms = elapsed * 1000
-    response.headers["x-request-id"] = request_id
-    response.headers["x-correlation-id"] = correlation_id
-    response.headers["x-response-time-ms"] = f"{elapsed_ms:.1f}"
-    if settings.metrics_enabled:
-        metrics_mod.observe_request(
-            method=request.method,
-            path=request.url.path,
-            status_code=response.status_code,
-            duration_seconds=elapsed,
-        )
-        metrics_mod.set_active_users(session_store.count())
-    logger.info(
-        "request method=%s path=%s status=%s duration_ms=%.1f",
-        request.method,
-        request.url.path,
-        response.status_code,
-        elapsed_ms,
-    )
-    # API access audit for mutating authenticated calls (and all /admin writes already audited).
-    if (
-        settings.audit_api_access
-        and session is not None
-        and request.method.upper() in {"POST", "PATCH", "PUT", "DELETE"}
-        and not request.url.path.startswith("/admin/")
-        and request.url.path.startswith("/api/")
-        and request.url.path not in {"/api/v1/auth/login", "/api/v1/auth/logout"}
-    ):
         try:
-            db = SessionLocal()
-            try:
-                record_audit(
-                    db,
-                    action=ACTION_API_ACCESS,
-                    actor=str(session["operator"]),
-                    actor_role=str(session["role"]),
-                    organization_id=str(session["organization_id"]),
-                    site_id=str(session["site_id"]),
-                    target_type="endpoint",
-                    target_id=f"{request.method.upper()} {request.url.path}",
-                    source="api",
-                    outcome="success" if response.status_code < 400 else "failure",
-                    origin="operator",
-                    details=f"status={response.status_code}",
-                )
-                db.commit()
-            finally:
-                db.close()
+            response = await call_next(request)
         except Exception:
-            logger.exception("Failed to record api.access audit")
-    return response
+            logger.exception("Unhandled request error path=%s", request.url.path)
+            metrics_mod.observe_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                duration_seconds=time.perf_counter() - started,
+            )
+            return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
+        elapsed = time.perf_counter() - started
+        elapsed_ms = elapsed * 1000
+        response.headers["x-request-id"] = request_id
+        response.headers["x-correlation-id"] = correlation_id
+        response.headers["x-response-time-ms"] = f"{elapsed_ms:.1f}"
+        if settings.metrics_enabled:
+            metrics_mod.observe_request(
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_seconds=elapsed,
+            )
+            metrics_mod.set_active_users(session_store.count())
+        logger.info(
+            "request method=%s path=%s status=%s duration_ms=%.1f",
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+        # API access audit for mutating authenticated calls (and all /admin writes already audited).
+        if (
+            settings.audit_api_access
+            and session is not None
+            and request.method.upper() in {"POST", "PATCH", "PUT", "DELETE"}
+            and not request.url.path.startswith("/admin/")
+            and request.url.path.startswith("/api/")
+            and request.url.path not in {"/api/v1/auth/login", "/api/v1/auth/logout"}
+        ):
+            try:
+                db = SessionLocal()
+                try:
+                    record_audit(
+                        db,
+                        action=ACTION_API_ACCESS,
+                        actor=str(session["operator"]),
+                        actor_role=str(session["role"]),
+                        organization_id=str(session["organization_id"]),
+                        site_id=str(session["site_id"]),
+                        target_type="endpoint",
+                        target_id=f"{request.method.upper()} {request.url.path}",
+                        source="api",
+                        outcome="success" if response.status_code < 400 else "failure",
+                        origin="operator",
+                        details=f"status={response.status_code}",
+                    )
+                    db.commit()
+                finally:
+                    db.close()
+            except Exception:
+                logger.exception("Failed to record api.access audit")
+        return response
+    finally:
+        reset_active_workspace(workspace_token)
 
 
 @app.get("/health")

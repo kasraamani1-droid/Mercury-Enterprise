@@ -12,7 +12,16 @@ from app.core.config import settings
 from app.database import SessionLocal
 from app.findings.constants import DEMO_ORG_ID, DEMO_SITE_ID
 from app.models import AuditEvent
-from app.security.mfa import base32_secret, decrypt_totp_secret, get_enrollment, secret_from_b32, totp_code, totp_counter
+from app.platform.models import PlatformMfaEnrollment
+from app.security.mfa import (
+    TOTP_STEP_SECONDS,
+    base32_secret,
+    decrypt_totp_secret,
+    get_enrollment,
+    secret_from_b32,
+    totp_code,
+    totp_counter,
+)
 from app.security.sessions import session_store
 from conftest import TEST_AUTH_PASSWORD
 from test_aviopec_hardening import _create_wx_finding, _prepare_signed_work, _wx_payload, client, login
@@ -40,8 +49,27 @@ class _TotpClock:
         cls.now += seconds
 
 
+def _ahead_of_persisted_counters() -> None:
+    """Keep the frozen TOTP clock ahead of replay-protected counters in the pytest DB."""
+    db = SessionLocal()
+    try:
+        highest = 0
+        for row in db.scalars(select(PlatformMfaEnrollment)).all():
+            highest = max(
+                highest,
+                int(row.otp_counter or 0),
+                int(getattr(row, "step_up_counter", 0) or 0),
+            )
+    finally:
+        db.close()
+    floor = float((highest + 3) * TOTP_STEP_SECONDS)
+    if _TotpClock.now < floor:
+        _TotpClock.now = floor
+
+
 @pytest.fixture(autouse=True)
 def _sync_totp_clock(monkeypatch):
+    _ahead_of_persisted_counters()
     monkeypatch.setattr("app.security.mfa.time.time", _TotpClock.current)
 
 
@@ -68,18 +96,22 @@ def _pin_demo() -> None:
 
 
 def _ensure_secret(operator: str) -> None:
-    if operator in _SECRETS:
-        return
     db = SessionLocal()
     try:
         row = get_enrollment(db, operator)
         assert row is not None and (row.totp_cipher or "").strip()
         secret = decrypt_totp_secret(row.totp_cipher)
-        _SECRETS[operator] = {
-            "secret": base32_secret(secret),
-            "login": int(row.otp_counter or 0),
-            "step": int(getattr(row, "step_up_counter", 0) or 0),
-        }
+        login_counter = int(row.otp_counter or 0)
+        step_counter = int(getattr(row, "step_up_counter", 0) or 0)
+        if operator in _SECRETS:
+            _SECRETS[operator]["login"] = max(int(_SECRETS[operator]["login"] or 0), login_counter)
+            _SECRETS[operator]["step"] = max(int(_SECRETS[operator]["step"] or 0), step_counter)
+        else:
+            _SECRETS[operator] = {
+                "secret": base32_secret(secret),
+                "login": login_counter,
+                "step": step_counter,
+            }
     finally:
         db.close()
 
@@ -199,6 +231,32 @@ def test_production_interactive_user_requires_mfa(monkeypatch):
     denied = client.get("/api/v1/findings")
     assert denied.status_code == 403
     assert _code_of(denied) == "mfa_required"
+
+
+def test_production_mfa_required_when_variable_unset(monkeypatch):
+    monkeypatch.setattr("app.security.mfa._is_production", lambda _env: True)
+    monkeypatch.delenv("MERCURY_MFA_REQUIRED", raising=False)
+    from app.security.mfa import interactive_mfa_required
+
+    assert interactive_mfa_required() is True
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"operator": "aviopec-tech", "password": TEST_AUTH_PASSWORD},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["authenticated"] is False
+    assert response.json()["mfa_required"] is True
+
+
+def test_unrecognized_environment_requires_mfa():
+    from app.security.mfa import interactive_mfa_required
+
+    previous = settings.environment
+    object.__setattr__(settings, "environment", "canary")
+    try:
+        assert interactive_mfa_required() is True
+    finally:
+        object.__setattr__(settings, "environment", previous)
 
 
 def test_https_interactive_user_requires_mfa():

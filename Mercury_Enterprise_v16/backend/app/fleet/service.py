@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..org.service import OrganizationService
+from ..org.workspace import deny_foreign_workspace, require_requested_org
 from ..platform.event_framework import event_framework
 from .models import (
     Aircraft,
@@ -272,8 +273,20 @@ class FleetService:
     def assert_org_access(self, *, username: str, session_role: str, organization_id: str) -> None:
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=organization_id)
 
-    def assert_resource_visible(self, *, username: str, session_role: str, organization_id: str) -> None:
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=organization_id)
+    def assert_resource_visible(
+        self,
+        *,
+        username: str,
+        session_role: str,
+        organization_id: str,
+        session_org_id: str | None = None,
+    ) -> None:
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=organization_id,
+            session_org_id=session_org_id,
+        )
 
     def resolve_org_id(
         self,
@@ -283,17 +296,9 @@ class FleetService:
         session_org_id: str,
         requested_org_id: str | None,
     ) -> str:
-        session_org = (session_org_id or "").strip()
-        org_id = (requested_org_id or session_org).strip()
-        if not session_org:
-            raise HTTPException(status_code=400, detail="organization_id required")
-        if org_id != session_org:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Active workspace does not match requested organization",
-            )
-        self.assert_org_access(username=username, session_role=session_role, organization_id=session_org)
-        return session_org
+        org_id = require_requested_org(session_org_id=session_org_id, requested_org_id=requested_org_id)
+        self.assert_org_access(username=username, session_role=session_role, organization_id=org_id)
+        return org_id
 
     # --- serializers ---
     @staticmethod
@@ -612,9 +617,17 @@ class FleetService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> AircraftOut:
         row = self.repo.get_aircraft(aircraft_id)
-        if row is None or row.status != "active":
+        if row is None:
+            raise HTTPException(status_code=404, detail="Aircraft not found")
+        deny_foreign_workspace(
+            row.organization_id,
+            session_org_id=session_org_id,
+            not_found="Aircraft not found",
+        )
+        if row.status != "active":
             raise HTTPException(status_code=404, detail="Aircraft not found")
         self.assert_org_access(username=username, session_role=session_role, organization_id=row.organization_id)
         if self.repo.get_status(status_code) is None:
@@ -679,10 +692,16 @@ class FleetService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> RegistrationOut:
         row = self.repo.get_registration(registration_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Registration not found")
+        deny_foreign_workspace(
+            row.organization_id,
+            session_org_id=session_org_id,
+            not_found="Registration not found",
+        )
         self.assert_org_access(
             username=username, session_role=session_role, organization_id=row.organization_id
         )
@@ -714,11 +733,16 @@ class FleetService:
         return self.registration_out(row)
 
     def get_registration(
-        self, registration_id: str, *, username: str, session_role: str
+        self, registration_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> RegistrationOut:
         row = self.repo.get_registration(registration_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Registration not found")
+        deny_foreign_workspace(
+            row.organization_id,
+            session_org_id=session_org_id,
+            not_found="Registration not found",
+        )
         self.assert_org_access(
             username=username, session_role=session_role, organization_id=row.organization_id
         )

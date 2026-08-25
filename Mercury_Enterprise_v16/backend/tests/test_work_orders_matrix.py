@@ -13,6 +13,9 @@ from app.work_orders.service import JC_STATUSES, JC_TRANSITIONS
 
 client = TestClient(app)
 
+EAST_ORG = "org-aviation-east"
+EAST_SITE = "site-cyul"
+
 # Frozen contract — must stay in sync with WorkOrderService.JC_TRANSITIONS.
 # Certification gates are intentionally unreachable via /transition.
 EXPECTED_JC_TRANSITIONS: dict[str, frozenset[str]] = {
@@ -46,6 +49,14 @@ def login_as(operator: str):
     response = client.post("/api/v1/auth/login", json={"operator": operator, "password": TEST_AUTH_PASSWORD})
     assert response.status_code == 200
     return response.json()
+
+
+def activate_east_workspace() -> None:
+    switched = client.post(
+        "/api/v1/auth/context",
+        json={"organization_id": EAST_ORG, "site_id": EAST_SITE},
+    )
+    assert switched.status_code == 200, switched.text
 
 
 def employees():
@@ -318,6 +329,7 @@ def test_independent_inspection_required_blocks_release_until_done():
     assert blocked.status_code == 409
 
     login_as("admin")
+    activate_east_workspace()
     ii = client.post(
         f"/api/v1/work-orders/job-cards/{card['id']}/inspect",
         json={

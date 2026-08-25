@@ -74,6 +74,19 @@ export function clearRecentObjects() {
   write(RECENT_OBJECTS_KEY, []);
 }
 
+export function clearTenantScopedState() {
+  write(SESSIONS_KEY, []);
+  try {
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* ignore */
+  }
+  write(RECENT_OBJECTS_KEY, []);
+  write(PINNED_OBJECTS_KEY, []);
+  write(WIDGETS_KEY, {});
+  write(COMMENTS_KEY, {});
+}
+
 export function getPinnedObjects() {
   return read(PINNED_OBJECTS_KEY, []);
 }

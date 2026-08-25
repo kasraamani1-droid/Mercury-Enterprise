@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..org.service import OrganizationService
+from ..org.workspace import require_requested_org
 from .models import (
     DigitalStampProfile,
     PersonnelAuthorization,
@@ -27,7 +28,7 @@ from .schemas import (
 )
 
 QUALIFICATION_TYPES = frozenset({"ame_license", "rating", "type_rating", "aca", "training", "other"})
-AUTH_TYPES = frozenset({"aca", "independent_inspection", "stamp"})
+AUTH_TYPES = frozenset({"aca", "independent_inspection", "stamp", "supervisor", "records_controller"})
 EMPLOYEE_STATUSES = frozenset({"active", "inactive", "suspended"})
 
 
@@ -268,7 +269,7 @@ class PersonnelService:
         session_org_id: str,
         requested_org_id: str | None,
     ) -> str:
-        org_id = (requested_org_id or session_org_id).strip()
+        org_id = require_requested_org(session_org_id=session_org_id, requested_org_id=requested_org_id)
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=org_id)
         return org_id
 
@@ -487,6 +488,17 @@ class PersonnelService:
         atype = payload.auth_type.strip().lower()
         if atype not in AUTH_TYPES:
             raise HTTPException(status_code=400, detail="Invalid authorization type")
+        if (employee.user_username or "") == username and atype in {
+            "aca",
+            "independent_inspection",
+            "stamp",
+            "supervisor",
+            "records_controller",
+        }:
+            raise HTTPException(
+                status_code=403,
+                detail="Administrators cannot self-grant certifying authority",
+            )
         row = PersonnelAuthorization(
             employee_id=employee.id,
             auth_type=atype,

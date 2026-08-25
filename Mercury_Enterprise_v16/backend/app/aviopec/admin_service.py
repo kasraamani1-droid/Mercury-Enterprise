@@ -17,7 +17,8 @@ from ..findings.repository import FindingsRepository
 from ..org.service import OrganizationService
 from ..personnel.models import PersonnelAuthorization
 from ..personnel.repository import PersonnelRepository
-from .eligibility import authorization_is_current
+from .eligibility import PersonnelEligibility, authorization_is_current
+from .facility_scope import resolve_org_site_id
 from .schemas import (
     ORGANIZATION_TYPES,
     AuthorizationIn,
@@ -51,6 +52,7 @@ AUTH_TYPES = frozenset(
         "supervisor",
         "aca",
         "aircraft_release",
+        "records_controller",
     }
 )
 AUTH_TYPE_ALIASES = {
@@ -61,6 +63,7 @@ AUTH_TYPE_ALIASES = {
     "STAMP": "stamp",
     "ACA": "aca",
     "INDEPENDENT_INSPECTION": "independent_inspection",
+    "RECORDS_CONTROLLER": "records_controller",
 }
 ROLE_LABELS = {
     "administrator": "Administrator",
@@ -231,6 +234,7 @@ class AviopecAdminService:
             username=str(session["operator"]),
             session_role=str(session["role"]),
             organization_id=row.organization_id,
+            session_org_id=str(session.get("organization_id") or ""),
         )
         return self.overlay.facility_out(row)
 
@@ -238,10 +242,11 @@ class AviopecAdminService:
         row = self.org.repo.get_site(facility_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Facility not found")
-        self.org.assert_org_access(
+        self.org.assert_resource_visible(
             username=str(session["operator"]),
             session_role=str(session["role"]),
             organization_id=row.organization_id,
+            session_org_id=str(session.get("organization_id") or ""),
         )
         before = self.overlay.facility_out(row).model_dump()
         if payload.name is not None:
@@ -546,6 +551,25 @@ class AviopecAdminService:
             raise HTTPException(status_code=400, detail="Unknown authorization type")
         return mapped
 
+    def _reject_self_certifying_grant(
+        self,
+        session: dict[str, Any],
+        username: str,
+        auth_type: str,
+        status: str,
+    ) -> None:
+        actor = str(session.get("operator") or "")
+        if (
+            actor
+            and actor == username
+            and (status or "active").strip().lower() == "active"
+            and auth_type in PersonnelEligibility.CERTIFYING_AUTH_TYPES
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Administrators cannot self-grant certifying authority",
+            )
+
     def authorization_out(self, row: PersonnelAuthorization, *, username: str) -> AuthorizationOut:
         return AuthorizationOut(
             id=row.id,
@@ -580,10 +604,14 @@ class AviopecAdminService:
         status = (payload.status or "active").strip().lower()
         if status not in {"active", "inactive", "suspended", "expired"}:
             raise HTTPException(status_code=400, detail="Invalid authorization status")
-        if payload.facility_id:
-            site = self.org.repo.get_site(payload.facility_id)
+        self._reject_self_certifying_grant(session, username, auth_type, status)
+        facility_id = payload.facility_id
+        if facility_id:
+            resolved = resolve_org_site_id(self.db, org_id, facility_id)
+            site = self.org.repo.get_site(resolved) if resolved else None
             if site is None or site.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="Facility not found")
+            facility_id = site.id
         row = PersonnelAuthorization(
             employee_id=employee.id,
             auth_type=auth_type,
@@ -593,7 +621,7 @@ class AviopecAdminService:
             status=status,
             notes=payload.notes or "",
             granted_by_username=str(session.get("operator") or ""),
-            facility_id=payload.facility_id,
+            facility_id=facility_id,
         )
         self.personnel.add_authorization(row)
         self.findings.flush()
@@ -638,6 +666,12 @@ class AviopecAdminService:
             row.scope = data["scope"] or ""
         if "facility_id" in data:
             row.facility_id = data["facility_id"] or None
+        self._reject_self_certifying_grant(
+            session,
+            employee.user_username or "",
+            row.auth_type,
+            row.status,
+        )
         self.events.emit(
             session=session,
             event_type="AUTHORIZATION_UPDATED",

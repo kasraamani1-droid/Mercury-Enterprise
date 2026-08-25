@@ -310,6 +310,7 @@ def get_aircraft(
         username=str(session["operator"]),
         session_role=str(session["role"]),
         organization_id=row.organization_id,
+        session_org_id=session_org,
     )
     current = next((r for r in row.registrations if r.is_current == "true" and r.status == "active"), None)
     return svc.aircraft_out(row, current_mark=current.registration_mark if current else None)
@@ -351,6 +352,7 @@ def update_aircraft_status(
         payload.status_code,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -425,6 +427,7 @@ def get_registration(
         registration_id,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
 
 
@@ -440,6 +443,7 @@ def update_registration(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,

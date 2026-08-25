@@ -365,9 +365,11 @@ def get_record(
 def amend_record(
     record_id: str,
     payload: RecordAmendRequest,
+    request: Request,
     session: dict[str, Any] = Depends(require_ops_read),
     db: Session = Depends(get_db),
 ):
+    require_controlled_action(request, session, db, "technical_record.amend")
     return _svc(db).amend_record(record_id, payload, session)
 
 

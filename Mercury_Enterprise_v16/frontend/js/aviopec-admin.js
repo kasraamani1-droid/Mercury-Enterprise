@@ -19,13 +19,12 @@ let selectedPersonnel = "";
 
 function granted() {
   const list = Array.isArray(me?.permissions) ? me.permissions : [];
-  if (me?.session_role === "Administrator") return new Set(["*"]);
   return new Set(list);
 }
 
 function can(perm) {
   const g = granted();
-  return g.has("*") || g.has(perm);
+  return g.has(perm);
 }
 
 function canAny(perms) {

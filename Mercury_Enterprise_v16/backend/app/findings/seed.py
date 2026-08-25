@@ -417,6 +417,31 @@ def _ensure_personnel(personnel: PersonnelRepository, now: datetime) -> None:
                     created_at=now,
                 )
             )
+    _ensure_demo_authorizations(personnel, now)
+
+
+def _ensure_demo_authorizations(personnel: PersonnelRepository, now: datetime) -> None:
+    specs = (
+        ("pers-avp-tech", "stamp", "line_maintenance"),
+        ("pers-avp-insp", "independent_inspection", "quality_inspection"),
+        ("pers-avp-sup", "supervisor", "technical_records"),
+    )
+    for emp_id, auth_type, scope in specs:
+        employee = personnel.get_employee(emp_id)
+        if employee is None:
+            continue
+        existing = personnel.list_authorizations(employee.id)
+        if any((getattr(auth, "auth_type", "") or "").strip().lower() == auth_type for auth in existing):
+            continue
+        personnel.add_authorization(
+            PersonnelAuthorization(
+                employee_id=employee.id,
+                auth_type=auth_type,
+                scope=scope,
+                status="active",
+                created_at=now,
+            )
+        )
 
 
 def _link_profiles_to_personnel(db: Session) -> None:

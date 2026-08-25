@@ -573,11 +573,21 @@ def test_controlled_amendment_preserves_original_and_requires_reason():
     )
     assert denied.status_code == 403
     login_admin()
+    admin_denied = client.post(
+        f"/api/v1/technical-records/{record['id']}/amendments",
+        json={
+            "amended_value": "admin cannot amend by platform role",
+            "reason": "Administrator wildcard must not rewrite technical records.",
+            "field_path": "notes",
+        },
+    )
+    assert admin_denied.status_code == 403, admin_denied.text
+    login("aviopec-supervisor")
     missing = client.post(
         f"/api/v1/technical-records/{record['id']}/amendments",
         json={"amended_value": "note", "reason": ""},
     )
-    assert missing.status_code == 422
+    assert missing.status_code in {400, 422}
     amended = client.post(
         f"/api/v1/technical-records/{record['id']}/amendments",
         json={
@@ -591,7 +601,7 @@ def test_controlled_amendment_preserves_original_and_requires_reason():
     assert body["snapshot"] == original
     assert body["amendments"]
     assert body["amendments"][0]["reason"]
-    assert body["amendments"][0]["actor_username"] == "aviopec-admin"
+    assert body["amendments"][0]["actor_username"] == "aviopec-supervisor"
     login_admin()
     audit = client.get(f"{ADMIN}/audit", params={"event_type": "RECORD_AMENDED"})
     assert audit.json()

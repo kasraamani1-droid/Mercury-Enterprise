@@ -33,6 +33,14 @@ def _login(operator: str) -> None:
     assert response.status_code == 200, response.text
 
 
+def _detail_text(response) -> str:
+    payload = response.json()
+    detail = payload.get("detail") if isinstance(payload, dict) else payload
+    if isinstance(detail, dict):
+        return " ".join(str(detail.get(key) or "") for key in ("message", "code")).lower()
+    return str(detail or "").lower()
+
+
 def _switch(organization_id: str, site_id: str):
     return client.post(
         "/api/v1/auth/context",
@@ -70,6 +78,8 @@ def test_permission_catalog_is_single_source() -> None:
     assert "work.sign" not in ADMIN_OPS_PERMISSIONS
     assert "inspection.accept" not in ADMIN_OPS_PERMISSIONS
     assert "inspection.reject" not in ADMIN_OPS_PERMISSIONS
+    assert "technical_record.amend" not in ADMIN_OPS_PERMISSIONS
+    assert "technical_record.amend" in CERTIFYING_PERMISSIONS
 
 
 def test_dual_org_switch_isolates_aircraft_and_findings() -> None:
@@ -134,7 +144,7 @@ def test_inactive_expired_suspended_membership_cannot_activate() -> None:
     try:
         denied = _switch(ALT_ORG_ID, ALT_SITE_ID)
         assert denied.status_code == 403, denied.text
-        assert "suspended" in denied.json()["detail"].lower()
+        assert "suspended" in _detail_text(denied)
     finally:
         _set_membership(username=DUAL_USERNAME, organization_id=ALT_ORG_ID, status=MEMBERSHIP_STATUS_ACTIVE)
 
@@ -147,7 +157,7 @@ def test_inactive_expired_suspended_membership_cannot_activate() -> None:
     try:
         denied = _switch(ALT_ORG_ID, ALT_SITE_ID)
         assert denied.status_code == 403, denied.text
-        assert "expired" in denied.json()["detail"].lower()
+        assert "expired" in _detail_text(denied)
     finally:
         _set_membership(
             username=DUAL_USERNAME,

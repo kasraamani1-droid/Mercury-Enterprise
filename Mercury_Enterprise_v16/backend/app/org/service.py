@@ -438,8 +438,18 @@ class OrganizationService:
         if organization_id not in allowed:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization access denied")
 
-    def assert_resource_visible(self, *, username: str, session_role: str, organization_id: str) -> None:
-        """Get-by-id IDOR guard: same membership check, 404 instead of 403."""
+    def assert_resource_visible(
+        self,
+        *,
+        username: str,
+        session_role: str,
+        organization_id: str,
+        session_org_id: str | None = None,
+    ) -> None:
+        """Get-by-id IDOR guard: active workspace + membership, 404 instead of 403."""
+        from .workspace import deny_foreign_workspace
+
+        deny_foreign_workspace(organization_id, session_org_id=session_org_id)
         try:
             self.assert_org_access(username=username, session_role=session_role, organization_id=organization_id)
         except HTTPException as exc:
