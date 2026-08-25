@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..audit import record_audit
 from ..database import get_db
 from ..security.authorization import has_permissions
-from ..security.operators import operator_store
+from ..security.controlled_actions import CERTIFICATION_STEP_ACTIONS, require_controlled_action
 from ..security.runtime_authz import require_allowed
 from .schemas import (
     AiCrossRefCreate,
@@ -73,18 +73,9 @@ def require_certification_sign(request: Request, db: Session = Depends(get_db)) 
 
 
 def _can_release(session: dict[str, datetime | str]) -> bool:
-    role = str(session.get("role"))
-    username = str(session.get("operator", ""))
-    record = operator_store.get(username)
-    global_role = record["role"] if record else role
-    return (
-        has_permissions(role, ("certification.release",))
-        or has_permissions(global_role, ("certification.release",))
-        or has_permissions(global_role, ("admin.system",))
-        or has_permissions(role, ("admin.system",))
-        or str(global_role).lower() == "administrator"
-        or role.lower() == "administrator"
-    )
+    """Aircraft release requires certification.release. Admin role is not a substitute."""
+    role = str(session.get("role") or "")
+    return has_permissions(role, ("certification.release",))
 
 
 def _svc(db: Session) -> MaintenanceService:
@@ -233,13 +224,20 @@ def transition_task(
 def certify_task(
     task_id: str,
     payload: CertifyRequest,
+    request: Request,
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_certification_sign),
 ) -> CertifyOut:
+    require_controlled_action(
+        request,
+        session,
+        db,
+        CERTIFICATION_STEP_ACTIONS.get(payload.step, "work.sign"),
+    )
     if payload.step == "aircraft_released" and not _can_release(session):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Aircraft release requires certification.release or admin",
+            detail="Aircraft release requires certification.release",
         )
     out = _svc(db).sign_action(
         task_id,
@@ -309,10 +307,12 @@ def list_logbook(
 def amend_logbook(
     entry_id: str,
     payload: LogbookAmendRequest,
+    request: Request,
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_maintenance_manage),
 ) -> TechnicalLogOut:
     """Append-only amendment — original entry is never updated or deleted."""
+    require_controlled_action(request, session, db, "technical_record.amend")
     out = _svc(db).amend_logbook_entry(
         entry_id,
         reason=payload.reason,

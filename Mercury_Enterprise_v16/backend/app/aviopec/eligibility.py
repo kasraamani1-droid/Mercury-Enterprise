@@ -19,6 +19,7 @@ from ..org.service import OrganizationService
 from ..personnel.models import PersonnelAuthorization, PersonnelEmployee
 from ..personnel.repository import PersonnelRepository
 from .facility_scope import resolve_org_site_id
+from .signer_identity import CERTIFICATION_IDENTITY_MISMATCH
 
 
 def _utcnow() -> datetime:
@@ -170,6 +171,32 @@ class PersonnelEligibility:
             raise EligibilityDenied("Personnel status is not active")
         return employee
 
+    def require_authenticated_signer(
+        self,
+        session: dict[str, Any],
+        organization_id: str,
+        *,
+        supplied_employee_id: str | None = None,
+    ) -> PersonnelEmployee:
+        """Bind certifying identity to the authenticated session's personnel record.
+
+        Administrative role is not certifying authority. A caller may repeat their
+        own personnel id; they may not name another person.
+        """
+        session_org = str(session.get("organization_id") or "").strip()
+        if session_org and session_org != organization_id:
+            raise EligibilityDenied(CERTIFICATION_IDENTITY_MISMATCH)
+        ctx = self.load(session, organization_id)
+        employee = self.require_active_personnel(ctx)
+        linked = (employee.user_username or "").strip().lower()
+        actor = ctx.username.strip().lower()
+        if not linked or linked != actor:
+            raise EligibilityDenied(CERTIFICATION_IDENTITY_MISMATCH)
+        supplied = str(supplied_employee_id or "").strip()
+        if supplied and supplied != employee.id:
+            raise EligibilityDenied(CERTIFICATION_IDENTITY_MISMATCH)
+        return employee
+
     def require_facility_access(self, ctx: EligibilityContext, facility_id: str | None) -> None:
         raw = str(facility_id or "").strip()
         if not raw:
@@ -263,7 +290,7 @@ class PersonnelEligibility:
         role_snapshot: str,
     ) -> EligibilitySnapshot:
         ctx = self.load(session, organization_id)
-        self.require_active_personnel(ctx)
+        self.require_authenticated_signer(session, organization_id)
         self.require_facility_access(ctx, facility_id)
         auth = self.current_authorization(ctx, self.SIGN_AUTH_TYPES, facility_id=facility_id)
         return self.snapshot(ctx, auth, role=role_snapshot or "technician")
@@ -280,7 +307,7 @@ class PersonnelEligibility:
         independence_required: bool,
     ) -> EligibilitySnapshot:
         ctx = self.load(session, organization_id)
-        self.require_active_personnel(ctx)
+        self.require_authenticated_signer(session, organization_id)
         self.require_facility_access(ctx, facility_id)
         auth = self.current_authorization(ctx, self.INSPECT_AUTH_TYPES, facility_id=facility_id)
         if independence_required:
@@ -302,7 +329,7 @@ class PersonnelEligibility:
         role_snapshot: str,
     ) -> EligibilitySnapshot:
         ctx = self.load(session, organization_id)
-        self.require_active_personnel(ctx)
+        self.require_authenticated_signer(session, organization_id)
         self.require_facility_access(ctx, facility_id)
         auth = self.current_authorization(ctx, self.AMEND_AUTH_TYPES, facility_id=facility_id)
         return self.snapshot(ctx, auth, role=role_snapshot or "records")

@@ -8,6 +8,11 @@ from sqlalchemy.orm import Session
 
 from ..audit import record_audit
 from ..database import get_db
+from ..security.controlled_actions import (
+    CERTIFICATION_STEP_ACTIONS,
+    JOB_CARD_INSPECT_ACTIONS,
+    require_controlled_action,
+)
 from ..security.runtime_authz import require_allowed
 from .schemas import (
     ExecutionDashboardOut,
@@ -368,9 +373,11 @@ def transition_job_card(
 def complete_job_card_work(
     job_card_id: str,
     payload: JobCardCompleteWorkRequest,
+    request: Request,
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_execute),
 ) -> JobCardOut:
+    require_controlled_action(request, session, db, CERTIFICATION_STEP_ACTIONS["performed"])
     out = _svc(db).complete_job_card_work(
         job_card_id,
         employee_id=payload.employee_id,
@@ -399,9 +406,16 @@ def complete_job_card_work(
 def inspect_job_card(
     job_card_id: str,
     payload: JobCardInspectRequest,
+    request: Request,
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_inspect),
 ) -> JobCardOut:
+    require_controlled_action(
+        request,
+        session,
+        db,
+        JOB_CARD_INSPECT_ACTIONS.get(payload.decision, "inspection.accept"),
+    )
     out = _svc(db).inspect_job_card(
         job_card_id,
         payload,
@@ -426,9 +440,11 @@ def inspect_job_card(
 def release_job_card(
     job_card_id: str,
     payload: JobCardReleaseRequest,
+    request: Request,
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_release),
 ) -> JobCardOut:
+    require_controlled_action(request, session, db, CERTIFICATION_STEP_ACTIONS["aircraft_released"])
     out = _svc(db).release_job_card(
         job_card_id,
         payload,

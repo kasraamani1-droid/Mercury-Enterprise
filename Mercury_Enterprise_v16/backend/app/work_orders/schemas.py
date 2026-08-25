@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from pydantic import BaseModel, Field
+
+from ..aviopec.signer_identity import SessionBoundCertificationRequest
 
 PRIORITY_PATTERN = "^(low|normal|high|critical)$"
 JC_STATUS_PATTERN = (
@@ -187,7 +190,8 @@ class JobCardAttachmentOut(BaseModel):
     created_at: datetime
 
 
-class JobCardCompleteWorkRequest(BaseModel):
+class JobCardCompleteWorkRequest(SessionBoundCertificationRequest):
+    _allow_signer_identity_fields: ClassVar[frozenset[str]] = frozenset({"employee_id"})
     employee_id: str = Field(min_length=1, max_length=80)
     method: str = Field(pattern="^(password|pin|pki|smart_card|biometric_ready)$")
     credential: str | None = None
@@ -195,7 +199,8 @@ class JobCardCompleteWorkRequest(BaseModel):
     actual_hours: Decimal | None = Field(default=None, ge=0)
 
 
-class JobCardInspectRequest(BaseModel):
+class JobCardInspectRequest(SessionBoundCertificationRequest):
+    _allow_signer_identity_fields: ClassVar[frozenset[str]] = frozenset({"employee_id"})
     employee_id: str = Field(min_length=1, max_length=80)
     method: str = Field(pattern="^(password|pin|pki|smart_card|biometric_ready)$")
     credential: str | None = None
@@ -204,7 +209,8 @@ class JobCardInspectRequest(BaseModel):
     actual_hours: Decimal | None = Field(default=None, ge=0)
 
 
-class JobCardReleaseRequest(BaseModel):
+class JobCardReleaseRequest(SessionBoundCertificationRequest):
+    _allow_signer_identity_fields: ClassVar[frozenset[str]] = frozenset({"employee_id"})
     employee_id: str = Field(min_length=1, max_length=80)
     method: str = Field(pattern="^(password|pin|pki|smart_card|biometric_ready)$")
     credential: str | None = None

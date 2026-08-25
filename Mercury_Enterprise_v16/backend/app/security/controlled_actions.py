@@ -31,6 +31,23 @@ CONTROLLED_ACTIONS: dict[str, str] = {
     "inspection_policy.update": "Inspection-policy change",
     "technical_record.amend": "Technical record amendment",
     "authorization.grant": "Certifying authorization grant or change",
+    "certification.release": "Aircraft release / return to service",
+}
+
+# Maintenance certification steps reuse the same step-up ids as findings.
+CERTIFICATION_STEP_ACTIONS: dict[str, str] = {
+    "performed": "work.sign",
+    "inspected": "inspection.accept",
+    "independent_inspection": "inspection.accept",
+    "aca_certified": "work.sign",
+    "aircraft_released": "certification.release",
+}
+
+JOB_CARD_INSPECT_ACTIONS: dict[str, str] = {
+    "approve": "inspection.accept",
+    "independent_inspection": "inspection.accept",
+    "reject": "inspection.reject",
+    "rework": "inspection.reject",
 }
 
 

@@ -25,6 +25,7 @@ from .schemas import (
     JobCardAssignRequest,
     JobCardAttachmentCreate,
     JobCardAttachmentOut,
+    JobCardCompleteWorkRequest,
     JobCardCreate,
     JobCardInspectRequest,
     JobCardOut,
@@ -393,6 +394,53 @@ class WorkOrderService:
         emp = self.personnel.get_employee(employee_id)
         if emp is None or emp.organization_id != org_id or emp.status != "active":
             raise HTTPException(status_code=404, detail="Employee not found in organization")
+
+    def _bind_job_card_signer(
+        self,
+        card: JobCard,
+        payload: JobCardInspectRequest | JobCardReleaseRequest | JobCardCompleteWorkRequest,
+        *,
+        username: str,
+        session_role: str,
+        session_org_id: str,
+    ):
+        """Bind inspect/reject/rework identity to the authenticated session."""
+        signer = self.maintenance._assert_signer_binding(
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+            organization_id=card.organization_id,
+            supplied_employee_id=payload.employee_id,
+        )
+        self.maintenance._assert_credential(
+            payload=CertifyRequest(
+                step="inspected",
+                employee_id=signer.id,
+                method=payload.method,
+                credential=payload.credential,
+            ),
+            username=username,
+            employee_id=signer.id,
+        )
+        tech_username = ""
+        if card.technician_employee_id:
+            technician = self.personnel.get_employee(card.technician_employee_id)
+            if technician is not None:
+                tech_username = technician.user_username or ""
+        aircraft = self.fleet.get_aircraft(card.aircraft_id)
+        facility_id = None
+        if aircraft is not None and aircraft.organization_id == card.organization_id:
+            facility_id = aircraft.home_base_site_id or aircraft.base_site_id
+        self.maintenance.eligibility.require_inspector_decision(
+            self.maintenance._eligibility_session(username, session_role, session_org_id),
+            organization_id=card.organization_id,
+            facility_id=facility_id,
+            role_snapshot=session_role,
+            technician_username=tech_username,
+            assigned_user=None,
+            independence_required=True,
+        )
+        return signer
 
     # --- packages ---
     def list_packages(self, *, username: str, session_role: str, session_org_id: str, **filters) -> list[WorkPackageOut]:
@@ -894,9 +942,16 @@ class WorkOrderService:
             raise HTTPException(status_code=409, detail="Job card must be waiting_inspection for QA decisions")
 
         if payload.decision == "reject":
+            signer = self._bind_job_card_signer(
+                card,
+                payload,
+                username=username,
+                session_role=session_role,
+                session_org_id=session_org_id,
+            )
             card.status = "rejected"
             card.rework_reason = payload.notes or "Rejected by inspector"
-            card.inspector_employee_id = payload.employee_id
+            card.inspector_employee_id = signer.id
             card.version = int(card.version or 1) + 1
             card.updated_at = _utcnow()
             self._sync_order_package_status(card)
@@ -905,9 +960,16 @@ class WorkOrderService:
             return self.job_card_out(card)
 
         if payload.decision == "rework":
+            signer = self._bind_job_card_signer(
+                card,
+                payload,
+                username=username,
+                session_role=session_role,
+                session_org_id=session_org_id,
+            )
             card.status = "in_progress"
             card.rework_reason = payload.notes or "Rework required"
-            card.inspector_employee_id = payload.employee_id
+            card.inspector_employee_id = signer.id
             card.version = int(card.version or 1) + 1
             card.updated_at = _utcnow()
             self._sync_order_package_status(card)
@@ -925,7 +987,7 @@ class WorkOrderService:
             )
         if step in done:
             raise HTTPException(status_code=409, detail=f"Step already completed: {step}")
-        self.maintenance.sign_action(
+        signed = self.maintenance.sign_action(
             card.maintenance_task_id,
             CertifyRequest(
                 step=step,
@@ -940,10 +1002,11 @@ class WorkOrderService:
             session_org_id=session_org_id,
         )
         card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
+        signer_id = signed.signature.signer_employee_id
         if step == "independent_inspection":
-            card.independent_inspector_employee_id = payload.employee_id
+            card.independent_inspector_employee_id = signer_id
         else:
-            card.inspector_employee_id = payload.employee_id
+            card.inspector_employee_id = signer_id
         card.status = "completed"
         if payload.actual_hours is not None:
             card.actual_hours = payload.actual_hours
@@ -974,7 +1037,7 @@ class WorkOrderService:
             raise HTTPException(status_code=409, detail="Job card has no linked maintenance task")
         if card.status not in {"accepted", "in_progress", "paused", "assigned"}:
             raise HTTPException(status_code=409, detail="Job card is not in an executable state")
-        self.maintenance.sign_action(
+        signed = self.maintenance.sign_action(
             card.maintenance_task_id,
             CertifyRequest(
                 step="performed",
@@ -990,7 +1053,7 @@ class WorkOrderService:
         )
         card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         card.status = "waiting_inspection"
-        card.technician_employee_id = employee_id
+        card.technician_employee_id = signed.signature.signer_employee_id
         if actual_hours is not None:
             card.actual_hours = actual_hours
             self._rollup_hours(card)
@@ -1066,7 +1129,7 @@ class WorkOrderService:
                 session_role=session_role,
                 session_org_id=session_org_id,
             )
-        self.maintenance.sign_action(
+        released = self.maintenance.sign_action(
             card.maintenance_task_id,
             CertifyRequest(
                 step="aircraft_released",
@@ -1083,7 +1146,7 @@ class WorkOrderService:
 
         card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         card.status = "released"
-        card.aca_employee_id = payload.employee_id
+        card.aca_employee_id = released.signature.signer_employee_id
         if payload.actual_hours is not None:
             card.actual_hours = payload.actual_hours
             self._rollup_hours(card)

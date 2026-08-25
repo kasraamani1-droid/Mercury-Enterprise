@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import ClassVar
 
 from pydantic import BaseModel, Field
+
+from ..aviopec.signer_identity import SessionBoundCertificationRequest
 
 
 class FaultCodeCreate(BaseModel):
@@ -135,7 +138,8 @@ class TaskTransitionRequest(BaseModel):
     expected_version: int | None = None
 
 
-class CertifyRequest(BaseModel):
+class CertifyRequest(SessionBoundCertificationRequest):
+    _allow_signer_identity_fields: ClassVar[frozenset[str]] = frozenset({"employee_id"})
     step: str = Field(
         pattern="^(performed|inspected|independent_inspection|aca_certified|aircraft_released)$"
     )
@@ -208,7 +212,7 @@ class TechnicalLogOut(BaseModel):
     details: str
 
 
-class LogbookAmendRequest(BaseModel):
+class LogbookAmendRequest(SessionBoundCertificationRequest):
     reason: str = Field(min_length=3, max_length=2000)
     summary: str = Field(default="", max_length=400)
 

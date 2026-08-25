@@ -135,6 +135,8 @@ def _flag(value: bool) -> str:
 
 class MaintenanceService:
     def __init__(self, db: Session) -> None:
+        from ..aviopec.eligibility import PersonnelEligibility
+
         self.db = db
         self.repo = MaintenanceRepository(db)
         self.org = OrganizationService(db)
@@ -142,6 +144,7 @@ class MaintenanceService:
         self.personnel = PersonnelRepository(db)
         self.publications = PublicationRepository(db)
         self.components = ComponentRepository(db)
+        self.eligibility = PersonnelEligibility(db)
 
     def ensure_seed_data(self) -> None:
         org_id = "org-aviation-east"
@@ -782,19 +785,80 @@ class MaintenanceService:
             return True
         return False
 
-    def _assert_signer_binding(self, *, employee, username: str, session_role: str) -> None:
-        linked = (employee.user_username or "").strip().lower()
-        actor = username.strip().lower()
-        if linked:
-            if linked != actor and session_role != "Administrator":
-                raise HTTPException(
-                    status_code=403,
-                    detail="Cannot certify as an employee linked to a different user",
-                )
-        elif session_role != "Administrator":
-            raise HTTPException(
-                status_code=403,
-                detail="Employee must be linked to the session user to certify",
+    def _eligibility_session(
+        self, username: str, session_role: str, session_org_id: str
+    ) -> dict[str, Any]:
+        return {
+            "operator": username,
+            "role": session_role,
+            "organization_id": session_org_id,
+            "site_id": "",
+        }
+
+    def _task_facility_id(self, task: MaintenanceTask) -> str | None:
+        aircraft = self.fleet.get_aircraft(task.aircraft_id)
+        if aircraft is None or aircraft.organization_id != task.organization_id:
+            raise HTTPException(status_code=404, detail="Aircraft not found in organization")
+        return aircraft.home_base_site_id or aircraft.base_site_id
+
+    def _assert_signer_binding(
+        self,
+        *,
+        username: str,
+        session_role: str,
+        session_org_id: str,
+        organization_id: str,
+        supplied_employee_id: str,
+    ):
+        """Certification identity is the authenticated session, not a client-chosen employee.
+
+        Administrative authority is not certifying authority. There is no Administrator
+        or supervisor wildcard that can certify as another person.
+        """
+        return self.eligibility.require_authenticated_signer(
+            self._eligibility_session(username, session_role, session_org_id),
+            organization_id,
+            supplied_employee_id=supplied_employee_id,
+        )
+
+    def _assert_step_eligibility(
+        self,
+        *,
+        step: str,
+        username: str,
+        session_role: str,
+        session_org_id: str,
+        organization_id: str,
+        facility_id: str | None,
+        prior_events: list[CertificationEvent],
+    ) -> None:
+        session = self._eligibility_session(username, session_role, session_org_id)
+        if step == "performed":
+            self.eligibility.require_technician_signoff(
+                session,
+                organization_id=organization_id,
+                facility_id=facility_id,
+                role_snapshot=session_role,
+            )
+            return
+        if step in {"inspected", "independent_inspection"}:
+            performed = next((event for event in prior_events if event.step == "performed"), None)
+            self.eligibility.require_inspector_decision(
+                session,
+                organization_id=organization_id,
+                facility_id=facility_id,
+                role_snapshot=session_role,
+                technician_username=(performed.actor_username if performed else ""),
+                assigned_user=None,
+                independence_required=True,
+            )
+            return
+        if step in {"aca_certified", "aircraft_released"}:
+            self.eligibility.require_record_amend(
+                session,
+                organization_id=organization_id,
+                facility_id=facility_id,
+                role_snapshot=session_role,
             )
 
     def _assert_credential(self, *, payload: CertifyRequest, username: str, employee_id: str) -> None:
@@ -914,11 +978,14 @@ class MaintenanceService:
         if payload.expected_version is not None and int(task.version or 1) != payload.expected_version:
             raise HTTPException(status_code=409, detail="Task version conflict")
 
-        employee = self.personnel.get_employee(payload.employee_id)
-        if employee is None or employee.organization_id != task.organization_id or employee.status != "active":
-            raise HTTPException(status_code=404, detail="Employee not found in organization")
-
-        self._assert_signer_binding(employee=employee, username=username, session_role=session_role)
+        facility_id = self._task_facility_id(task)
+        employee = self._assert_signer_binding(
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+            organization_id=task.organization_id,
+            supplied_employee_id=payload.employee_id,
+        )
         self._assert_credential(payload=payload, username=username, employee_id=employee.id)
 
         prior_events = self.repo.list_certification_events(task.id)
@@ -944,8 +1011,17 @@ class MaintenanceService:
         self._assert_step_authority(
             step=payload.step, employee_id=employee.id, prior_events=prior_events, now=now
         )
+        self._assert_step_eligibility(
+            step=payload.step,
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+            organization_id=task.organization_id,
+            facility_id=facility_id,
+            prior_events=prior_events,
+        )
         notes = (payload.notes or "").strip()
-        actor_username = employee.user_username or username
+        actor_username = username
         canonical = self._canonical_signature_payload(
             organization_id=task.organization_id,
             task_id=task.id,

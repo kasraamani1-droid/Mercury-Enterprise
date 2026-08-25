@@ -152,7 +152,7 @@ def test_task_engine_types_library_and_audit_trail():
             "credential": "2468",
         },
     )
-    assert same_person.status_code == 409
+    assert same_person.status_code in {403, 409}
 
     login_as("reviewer")
     assert (

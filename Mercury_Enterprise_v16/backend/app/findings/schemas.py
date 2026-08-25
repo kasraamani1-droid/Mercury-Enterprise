@@ -5,6 +5,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
+from ..aviopec.signer_identity import SessionBoundCertificationRequest
+
 
 class FindingCreate(BaseModel):
     aircraft_id: str = Field(min_length=2, max_length=80)
@@ -51,7 +53,7 @@ class FindingReopenRequest(BaseModel):
     reason: str = Field(min_length=8, max_length=4000)
 
 
-class RecordAmendRequest(BaseModel):
+class RecordAmendRequest(SessionBoundCertificationRequest):
     reason: str = Field(min_length=8, max_length=4000)
     amended_value: str = Field(min_length=1, max_length=8000)
     field_path: str = Field(default="notes", max_length=200)
@@ -79,12 +81,12 @@ class WorkItemBlockRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=2000)
 
 
-class WorkItemSignRequest(BaseModel):
+class WorkItemSignRequest(SessionBoundCertificationRequest):
     statement: str = ""
     confirm: bool = False
 
 
-class MaintenanceActionCreate(BaseModel):
+class MaintenanceActionCreate(SessionBoundCertificationRequest):
     action_description: str = Field(min_length=3, max_length=8000)
     troubleshooting: str = ""
     corrective_action: str = ""
@@ -119,7 +121,7 @@ class AttachmentCreate(BaseModel):
     description: str = ""
 
 
-class InspectionDecisionRequest(BaseModel):
+class InspectionDecisionRequest(SessionBoundCertificationRequest):
     notes: str = ""
     confirm: bool = False
     rejection_reason: str = ""
