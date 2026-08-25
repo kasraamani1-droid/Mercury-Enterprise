@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..connectors.models import ConnectorState
-from .config import settings
+from .config import environment_is_hardened, settings
 from . import metrics as metrics_mod
 
 
@@ -155,6 +155,15 @@ def build_health_payload(db: Session, connector_manager: Any) -> dict[str, Any]:
     status_value = "ok" if database_ok and redis_ok else "degraded"
     if disk_checks.get("disk") == "error" or memory_checks.get("memory") == "error":
         status_value = "degraded"
+    if environment_is_hardened(settings.environment, settings.https_enabled):
+        return {
+            "status": status_value,
+            "version": settings.version,
+            "checks": {
+                "database": "ok" if database_ok else "error",
+                "redis": redis_state,
+            },
+        }
     return {
         "status": status_value,
         "version": settings.version,
@@ -198,15 +207,17 @@ def build_ready_payload(db: Session) -> dict[str, Any]:
 
 
 def build_live_payload() -> dict[str, Any]:
-    return {
+    payload = {
         "live": True,
         "status": "ok",
         "version": settings.version,
         "api_version": settings.version,
         "build_version": settings.build_version,
-        "environment": settings.environment,
         "uptime_seconds": _uptime_seconds(),
     }
+    if not environment_is_hardened(settings.environment, settings.https_enabled):
+        payload["environment"] = settings.environment
+    return payload
 
 
 def build_platform_status(db: Session, connector_manager: Any) -> dict[str, Any]:

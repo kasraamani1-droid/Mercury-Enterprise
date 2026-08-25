@@ -27,6 +27,24 @@ def _int(name: str, default: int) -> int:
 
 
 _RATE_LIMIT_DISABLE_WORDS = frozenset({"0", "unlimited", "disabled", "false", "off", "none"})
+_MFA_DISABLE_WORDS = frozenset({"0", "false", "no", "off", "disabled", "none"})
+_PRODUCTION_ENVIRONMENTS = frozenset({"production", "prod"})
+_DEVELOPMENT_ENVIRONMENTS = frozenset({"development", "dev", "test", "testing"})
+_STAGING_ENVIRONMENTS = frozenset({"staging", "stage", "preprod", "pre-production"})
+_FORBIDDEN_API_KEY_VALUES = frozenset(
+    {
+        "changeme",
+        "secret",
+        "password",
+        "api-key",
+        "apikey",
+        "mercury-demo",
+        "demo",
+        "test",
+        "insecure",
+        "default",
+    }
+)
 
 
 def parse_rate_limit_value(raw: str | None, default: int, *, strict: bool = False) -> int:
@@ -57,13 +75,80 @@ def _rate_limit_env(name: str, default: int) -> int:
     return parse_rate_limit_value(os.getenv(name), default)
 
 
+def normalize_environment(environment: str | None) -> str:
+    return str(environment or "").strip().lower()
+
+
+def environment_is_production(environment: str | None = None) -> bool:
+    return normalize_environment(environment) in _PRODUCTION_ENVIRONMENTS
+
+
 def _is_production(environment: str) -> bool:
-    return environment.strip().lower() in {"production", "prod"}
+    """Backward-compatible alias for environment_is_production."""
+    return environment_is_production(environment)
+
+
+def environment_is_development(environment: str | None = None) -> bool:
+    return normalize_environment(environment) in _DEVELOPMENT_ENVIRONMENTS
+
+
+def environment_is_staging(environment: str | None = None) -> bool:
+    return normalize_environment(environment) in _STAGING_ENVIRONMENTS
+
+
+def environment_is_hardened(environment: str | None = None, https_enabled: bool = False) -> bool:
+    """Canonical internet-edge / production-like decision.
+
+    Explicit development/test stay relaxed. Production, staging, empty, and
+    unrecognized names fail closed. HTTPS_ENABLED also hardens the process so a
+    development MERCURY_ENV cannot silently serve the internet.
+    """
+    if bool(https_enabled):
+        return True
+    env = normalize_environment(environment)
+    if environment_is_development(env):
+        return False
+    return True
 
 
 def environment_is_security_sensitive(environment: str | None = None, https_enabled: bool = False) -> bool:
-    """Production or HTTPS: request-boundary controls fail closed."""
-    return _is_production(str(environment or "")) or bool(https_enabled)
+    """Request-boundary and startup controls fail closed on hardened deployments."""
+    return environment_is_hardened(environment, https_enabled)
+
+
+def mfa_setting_explicitly_disabled(raw: str | None = None) -> bool:
+    value = os.getenv("MERCURY_MFA_REQUIRED") if raw is None else raw
+    if value is None:
+        return False
+    return str(value).strip().lower() in _MFA_DISABLE_WORDS
+
+
+def public_documentation_enabled(environment: str | None = None, https_enabled: bool = False) -> bool:
+    return not environment_is_hardened(environment, https_enabled)
+
+
+def public_metrics_enabled(environment: str | None = None, https_enabled: bool = False) -> bool:
+    return not environment_is_hardened(environment, https_enabled)
+
+
+def redis_url_is_valid(url: str | None) -> bool:
+    parsed = urlparse((url or "").strip())
+    return parsed.scheme in {"redis", "rediss"} and bool(parsed.hostname or parsed.netloc)
+
+
+def redact_redis_url(url: str | None) -> str:
+    parsed = urlparse((url or "").strip())
+    host = parsed.hostname or "configured-host"
+    scheme = parsed.scheme or "redis"
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{scheme}://{host}{port}"
+
+
+def documentation_request_blocked(path: str) -> bool:
+    relative = (path or "").split("?", 1)[0].rstrip("/") or "/"
+    if relative in {"/docs", "/redoc", "/openapi.json"}:
+        return True
+    return relative.startswith("/docs/") or relative.startswith("/redoc/")
 
 
 OIDC_CALLBACK_PATH = "/api/v1/auth/oidc/callback"
@@ -175,6 +260,7 @@ class Settings:
     build_version: str = os.getenv("MERCURY_BUILD_VERSION", os.getenv("MERCURY_VERSION", "16.0.0"))
     redis_url: str = os.getenv("REDIS_URL", "")
     redis_required: bool = _bool("REDIS_REQUIRED", False)
+    mfa_explicitly_disabled: bool = False
     file_storage_root: str = os.getenv("MERCURY_FILE_STORAGE_ROOT", "")
     publications_storage_root: str = os.getenv("MERCURY_PUBLICATIONS_STORAGE_ROOT", "")
     audit_api_access: bool = _bool("MERCURY_AUDIT_API_ACCESS", False)
@@ -196,6 +282,7 @@ class Settings:
         object.__setattr__(self, "jwt_secret", os.getenv("JWT_SECRET") or "")
         object.__setattr__(self, "cookie_secret", os.getenv("COOKIE_SECRET") or "")
         object.__setattr__(self, "https_enabled", _bool("HTTPS_ENABLED", False))
+        object.__setattr__(self, "mfa_explicitly_disabled", mfa_setting_explicitly_disabled())
         object.__setattr__(self, "argon2_time_cost", _int("MERCURY_ARGON2_TIME_COST", 2))
         object.__setattr__(self, "argon2_memory_kib", _int("MERCURY_ARGON2_MEMORY_KIB", 19456))
         object.__setattr__(self, "argon2_parallelism", _int("MERCURY_ARGON2_PARALLELISM", 1))
@@ -284,6 +371,10 @@ class Settings:
         password = getattr(self, "auth_password", "") or ""
         https_enabled = bool(getattr(self, "https_enabled", False))
         production = _is_production(str(getattr(self, "environment", "development") or "development"))
+        hardened = environment_is_hardened(
+            str(getattr(self, "environment", "development") or "development"),
+            https_enabled,
+        )
         require_oidc = bool(getattr(self, "require_oidc", False))
         auth_mode = str(getattr(self, "auth_mode", "password") or "password").strip().lower()
         oidc_configured = bool(getattr(self, "oidc_is_configured", False))
@@ -299,7 +390,7 @@ class Settings:
             raise RuntimeError(
                 "MERCURY_AUTH_PASSWORD must be at least 12 characters when MERCURY_ENV is production."
             )
-        if production and seed_demo:
+        if (production or environment_is_staging(str(getattr(self, "environment", "") or ""))) and seed_demo:
             raise RuntimeError(
                 "MERCURY_SEED_DEMO must be false when MERCURY_ENV=production (refusing shared demo identities)."
             )
@@ -330,7 +421,7 @@ class Settings:
             api_limit = int(data.get("rate_limit_api_per_minute") or 0)
         else:
             api_limit = 300
-        if production or https_enabled:
+        if hardened:
             if login_limit <= 0 or api_limit <= 0:
                 raise RuntimeError(
                     "MERCURY_RATE_LIMIT_LOGIN_PER_MINUTE and MERCURY_RATE_LIMIT_API_PER_MINUTE "
@@ -392,27 +483,76 @@ class Settings:
         production_oidc = oidc_configured and (production or https_enabled or require_oidc)
         if production_oidc:
             self._validate_production_oidc()
-        if getattr(self, "redis_required", False) or production_oidc:
-            redis_url = (getattr(self, "redis_url", "") or "").strip()
+        if "mfa_explicitly_disabled" in data:
+            mfa_disabled = bool(data.get("mfa_explicitly_disabled"))
+        else:
+            mfa_disabled = False
+        if hardened and mfa_disabled:
+            raise RuntimeError(
+                "MERCURY_MFA_REQUIRED cannot disable interactive MFA in production, staging, or HTTPS "
+                "(interactive MFA is mandatory on the internet edge)."
+            )
+        api_key = str(getattr(self, "api_key", "") or "").strip()
+        if api_key:
+            lowered = api_key.lower()
+            if lowered in _FORBIDDEN_API_KEY_VALUES or lowered in FORBIDDEN_SECRETS:
+                raise RuntimeError("MERCURY_API_KEY uses a forbidden demo/default value.")
+            if hardened and len(api_key) < 32:
+                raise RuntimeError(
+                    "MERCURY_API_KEY must be at least 32 characters when enabled on a hardened deployment."
+                )
+            role_raw = str(
+                getattr(self, "api_key_role", "") or os.getenv("MERCURY_API_KEY_ROLE") or "Operator"
+            ).strip()
+            if role_raw.lower() in {"administrator", "admin", "*"}:
+                raise RuntimeError(
+                    "MERCURY_API_KEY_ROLE cannot be Administrator or a wildcard (machine keys are least-privilege)."
+                )
+            if hardened and not str(getattr(self, "api_key_org_id", "") or os.getenv("MERCURY_API_KEY_ORG_ID") or "").strip():
+                raise RuntimeError(
+                    "MERCURY_API_KEY_ORG_ID must be set explicitly when MERCURY_API_KEY is enabled "
+                    "on a hardened deployment."
+                )
+        redis_required = bool(getattr(self, "redis_required", False))
+        redis_url = (getattr(self, "redis_url", "") or "").strip()
+        if hardened and not redis_required:
+            raise RuntimeError(
+                "REDIS_REQUIRED must be true in production/HTTPS/staging so rate limits and sessions "
+                "cannot silently fall back to in-memory state. REDIS_URL must be set."
+            )
+        if redis_required or production_oidc or hardened:
             reason = (
                 "production OIDC PKCE/state is Redis-backed with no in-memory fallback"
-                if production_oidc
+                if production_oidc and not redis_required
                 else "REDIS_REQUIRED=true"
             )
             if not redis_url:
                 raise RuntimeError(f"REDIS_URL must be set ({reason}).")
-            try:
-                import redis  # type: ignore
+            if not redis_url_is_valid(redis_url):
+                raise RuntimeError("REDIS_URL must be a redis:// or rediss:// URL (credentials are never logged).")
 
-                client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
-                try:
-                    client.ping()
-                finally:
-                    client.close()
-            except RuntimeError:
-                raise
-            except Exception as exc:
-                raise RuntimeError(f"Redis is required ({reason}) but unreachable at {redis_url}: {exc}") from exc
+    def ensure_redis_reachable(self) -> None:
+        """Live ping for hardened/required Redis. Never includes credentials in the error."""
+        if not bool(getattr(self, "redis_required", False)):
+            return
+        redis_url = (getattr(self, "redis_url", "") or "").strip()
+        if not redis_url:
+            raise RuntimeError("REDIS_URL must be set (REDIS_REQUIRED=true).")
+        try:
+            import redis  # type: ignore
+
+            client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
+            try:
+                client.ping()
+            finally:
+                client.close()
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                f"Redis is required (REDIS_REQUIRED=true) but unreachable at {redact_redis_url(redis_url)}: "
+                f"{type(exc).__name__}"
+            ) from exc
 
     def _validate_production_oidc(self) -> None:
         """Fail closed on production OIDC shape. Does not contact a live IdP."""

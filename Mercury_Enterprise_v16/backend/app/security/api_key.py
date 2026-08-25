@@ -3,10 +3,13 @@
 When MERCURY_API_KEY is empty, behavior is unchanged (session-only).
 When set, matching X-API-Key or Authorization: Bearer <key> authenticates a
 service principal scoped to MERCURY_API_KEY_ORG_ID.
+
+Machine principals never receive Administrator / wildcard access.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -14,9 +17,12 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Request
 
 from ..core.config import settings
+from .authorization import Role, parse_role
 
 # Reserved login-directory name for machine principals (not a human operator).
 MACHINE_OPERATOR = "api-key"
+_FORBIDDEN_ROLES = frozenset({"administrator", "admin", "*"})
+logger = logging.getLogger("mercury.security.api_key")
 
 
 def _utcnow() -> datetime:
@@ -31,8 +37,26 @@ def configured_machine_site_id() -> str:
     return (os.getenv("MERCURY_API_KEY_SITE_ID") or "site-cyul").strip()
 
 
-def configured_machine_role() -> str:
+def _requested_machine_role() -> str:
     return (os.getenv("MERCURY_API_KEY_ROLE") or "Operator").strip() or "Operator"
+
+
+def api_key_role_is_forbidden(role: str | None) -> bool:
+    raw = (role or "").strip()
+    if raw.lower() in _FORBIDDEN_ROLES:
+        return True
+    return parse_role(raw) == Role.ADMINISTRATOR
+
+
+def configured_machine_role() -> str:
+    """Least-privilege machine role. Administrator / wildcard are never granted."""
+    requested = _requested_machine_role()
+    if api_key_role_is_forbidden(requested):
+        return Role.VIEWER.value
+    role = parse_role(requested)
+    if role == Role.ADMINISTRATOR:
+        return Role.VIEWER.value
+    return role.value
 
 
 def api_key_configured() -> bool:
@@ -79,5 +103,10 @@ def resolve_api_key_session(request: Request) -> dict[str, datetime | str] | Non
         return None
     provided = extract_api_key(request)
     if not api_key_matches(provided):
+        if provided:
+            logger.warning("API key authentication failed (secret not logged)")
+        return None
+    if api_key_role_is_forbidden(_requested_machine_role()):
+        logger.warning("API key authentication refused privileged machine role (secret not logged)")
         return None
     return machine_session()

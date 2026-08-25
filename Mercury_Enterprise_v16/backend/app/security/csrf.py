@@ -6,7 +6,7 @@ override). Matching is normalized scheme + host + effective port only — never
 substring matching.
 
 Missing Origin/Referer:
-  - Cookie session present AND MERCURY_ENV=production: reject (browsers send Origin
+  - Cookie session present AND environment is not development/test: reject (browsers send Origin
     on POST/PUT/PATCH/DELETE). HTTPS-only development monkeypatches do not flip this.
   - No ambient session cookie: allow (machine clients, TestClient, curl).
     Bearer / X-API-Key without a session cookie is this path.
@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 
 from starlette.requests import Request
 
-from ..core.config import _is_production, normalize_public_domain, settings
+from ..core.config import environment_is_development, normalize_public_domain, settings
 from .api_key import api_key_matches, extract_api_key
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
@@ -142,7 +142,7 @@ def csrf_blocked(
 
     must_require = require_origin_when_cookie
     if must_require is None:
-        must_require = _is_production(str(getattr(settings, "environment", "") or ""))
+        must_require = not environment_is_development(str(getattr(settings, "environment", "") or ""))
     if has_cookie and must_require:
         return True
     return False

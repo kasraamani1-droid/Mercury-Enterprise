@@ -81,8 +81,8 @@ def _production_probe(**overrides) -> Settings:
         "cors_origins": ["https://mercury.example.com"],
         "csrf_origins": ["https://mercury.example.com"],
         "trusted_proxies": [],
-        "redis_required": False,
-        "redis_url": "",
+        "redis_required": True,
+        "redis_url": "redis://127.0.0.1:6379/0",
         "rate_limit_login_per_minute": 10,
         "rate_limit_api_per_minute": 300,
     }

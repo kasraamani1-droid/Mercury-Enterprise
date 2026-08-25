@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from ..audit import record_audit
-from ..core.config import _is_production, settings
+from ..core.config import _is_production, environment_is_development, settings
 from ..platform.models import PlatformMfaEnrollment
 from .sessions import session_store
 
@@ -42,10 +42,6 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-_DEV_ENVIRONMENTS = frozenset({"development", "dev", "test", "testing"})
-_STAGING_ENVIRONMENTS = frozenset({"staging", "stage", "preprod"})
-
-
 def interactive_mfa_required() -> bool:
     """MFA is fail-closed outside explicit local development/test.
 
@@ -54,14 +50,11 @@ def interactive_mfa_required() -> bool:
     test may enable it with MERCURY_MFA_REQUIRED=true; absence of the variable
     never turns MFA off in production.
     """
-    env = (settings.environment or "").strip().lower()
     if _is_production(settings.environment) or bool(settings.https_enabled):
         return True
-    if env in _STAGING_ENVIRONMENTS:
+    if not environment_is_development(settings.environment):
         return True
-    if env in _DEV_ENVIRONMENTS:
-        return os.getenv("MERCURY_MFA_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
-    return True
+    return os.getenv("MERCURY_MFA_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def step_up_ttl_seconds() -> int:

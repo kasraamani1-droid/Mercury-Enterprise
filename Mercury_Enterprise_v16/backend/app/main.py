@@ -22,11 +22,16 @@ from .assessment import generate_assessment
 from .fusion import FusionEngine
 from .missions import MissionService, MissionStatus
 from .ops import ResponseOrchestrationEngine
-from .core.config import settings
+from .core.config import (
+    documentation_request_blocked,
+    public_documentation_enabled,
+    public_metrics_enabled,
+    settings,
+)
 from .core.health import build_health_payload, build_live_payload, build_platform_status, build_ready_payload
 from .core.logging import bind_request_context, configure_logging
 from .core import metrics as metrics_mod
-from .security.api_key import api_key_configured, extract_api_key, resolve_api_key_session
+from .security.api_key import MACHINE_OPERATOR, api_key_configured, extract_api_key, resolve_api_key_session
 from .security.sessions import session_store
 from .audit import (
     ACTION_API_ACCESS,
@@ -57,7 +62,7 @@ from .schemas import (
     TimelineEventCreate,
     TimelineEventOut,
 )
-from .security.authorization import Role
+from .security.authorization import Role, has_permissions, parse_role
 from .security.runtime_authz import require_allowed
 from .security.operators import authenticate_credentials, hash_password, operator_store
 from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, rate_limiter
@@ -250,6 +255,32 @@ def _record_csrf_rejection_audit() -> None:
             db.close()
     except Exception:
         logger.exception("Failed to record CSRF origin rejection audit")
+
+
+def _record_api_key_rejection_audit() -> None:
+    """Record invalid API-key attempts without the presented secret."""
+    try:
+        db = SessionLocal()
+        try:
+            record_audit(
+                db,
+                action=ACTION_SECURITY_EVENT,
+                actor="api-key",
+                actor_role="",
+                organization_id="",
+                site_id="",
+                target_type="api_key",
+                target_id="authentication",
+                source="api",
+                outcome="failure",
+                origin="system",
+                details="invalid_api_key",
+            )
+            db.commit()
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Failed to record API key rejection audit")
 
 
 def seed_organizations() -> None:
@@ -512,6 +543,7 @@ def require_session(request: Request) -> dict[str, datetime | str]:
         session = resolve_api_key_session(request)
         if session is None:
             if api_key_configured() and extract_api_key(request):
+                _record_api_key_rejection_audit()
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
         request.state.session_id = None
@@ -532,9 +564,15 @@ def _session_context_payload(session: dict[str, datetime | str], db: Session | N
     organization_id = str(session["organization_id"])
     site_id = str(session["site_id"])
     operator = str(session["operator"])
-    # Access checks use login-directory role, not possibly membership-adjusted session role.
-    global_role = operator_store.get(operator)
-    access_role = global_role["role"] if global_role else str(session["role"])
+    auth_method = str(session.get("auth_method") or "")
+    if auth_method == "api_key" or operator == MACHINE_OPERATOR:
+        access_role = str(session.get("role") or Role.VIEWER.value)
+        if parse_role(access_role) == Role.ADMINISTRATOR:
+            access_role = Role.VIEWER.value
+    else:
+        # Access checks use login-directory role, not possibly membership-adjusted session role.
+        global_role = operator_store.get(operator)
+        access_role = global_role["role"] if global_role else str(session["role"])
     owns_db = db is None
     if owns_db:
         db = SessionLocal()
@@ -790,6 +828,7 @@ async def heartbeat() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.validate_for_startup()
+    settings.ensure_redis_reachable()
     ensure_schema()
     seed_organizations()
     seed_fleet()
@@ -847,6 +886,7 @@ async def lifespan(app: FastAPI):
         logger.info("Mercury shutdown complete")
 
 
+_DOCS_ENABLED = public_documentation_enabled(settings.environment, settings.https_enabled)
 app = FastAPI(
     title=settings.app_name,
     version=settings.version,
@@ -857,6 +897,9 @@ app = FastAPI(
     ),
     lifespan=lifespan,
     openapi_tags=OPENAPI_TAGS,
+    docs_url="/docs" if _DOCS_ENABLED else None,
+    redoc_url="/redoc" if _DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if _DOCS_ENABLED else None,
 )
 app.include_router(connectors_router)
 app.include_router(ops_router)
@@ -937,6 +980,15 @@ async def csrf_origin_guard(request: Request, call_next):
     ):
         _record_csrf_rejection_audit()
         return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": "CSRF origin rejected"})
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def production_docs_guard(request: Request, call_next):
+    if documentation_request_blocked(request.url.path) and not public_documentation_enabled(
+        settings.environment, settings.https_enabled
+    ):
+        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": "Not found"})
     return await call_next(request)
 
 
@@ -1063,9 +1115,14 @@ def root_live():
 
 
 @app.get("/metrics")
-def prometheus_metrics():
+def prometheus_metrics(request: Request):
     if not settings.metrics_enabled:
         raise HTTPException(status_code=404, detail="Metrics disabled")
+    if not public_metrics_enabled(settings.environment, settings.https_enabled):
+        session = _validate_session(_request_session_id(request))
+        role = str((session or {}).get("role") or "")
+        if session is None or not has_permissions(role, ("admin.system",)):
+            raise HTTPException(status_code=404, detail="Not found")
     payload, content_type = metrics_mod.render_prometheus()
     return Response(content=payload, media_type=content_type)
 
