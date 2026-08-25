@@ -444,9 +444,13 @@ class OrganizationService:
         username: str,
         session_role: str,
         organization_id: str,
-        session_org_id: str | None = None,
+        session_org_id: str,
     ) -> None:
-        """Get-by-id IDOR guard: active workspace + membership, 404 instead of 403."""
+        """Get-by-id IDOR guard: active workspace + membership, 404 instead of 403.
+
+        ``session_org_id`` is required. Membership in the resource organization
+        is not enough when a different workspace is active.
+        """
         from .workspace import deny_foreign_workspace
 
         deny_foreign_workspace(organization_id, session_org_id=session_org_id)

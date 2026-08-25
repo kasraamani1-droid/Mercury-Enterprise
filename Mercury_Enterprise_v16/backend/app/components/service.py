@@ -361,12 +361,18 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
         for_update: bool = False,
     ) -> SerializedComponent:
         row = self.repo.get_component(component_id, with_catalog=True, for_update=for_update)
         if row is None or row.status != "active":
             raise HTTPException(status_code=404, detail="Component not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     def _assert_aircraft_in_org(self, *, organization_id: str, aircraft_id: str) -> None:
@@ -528,8 +534,11 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> SerializedComponentOut:
-        row = self._get_org_component(component_id, username=username, session_role=session_role)
+        row = self._get_org_component(
+            component_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         if payload.hour_limit is not None:
             row.hour_limit = _hours(payload.hour_limit)
         if payload.cycle_limit is not None:
@@ -551,8 +560,11 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> SerializedComponentOut:
-        row = self._get_org_component(component_id, username=username, session_role=session_role)
+        row = self._get_org_component(
+            component_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         if payload.tsn_hours is not None:
             row.tsn_hours = _hours(payload.tsn_hours)
         if payload.csn_cycles is not None:
@@ -690,10 +702,11 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> SerializedComponentOut:
         # Single DB transaction: lock row → mutate → history → commit.
         row = self._get_org_component(
-            component_id, username=username, session_role=session_role, for_update=True
+            component_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         self._apply_install(row, payload, actor=username)
         self._commit_or_conflict(detail="Install conflict (position occupied or concurrent install)")
@@ -707,10 +720,11 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> SerializedComponentOut:
         # Single DB transaction: lock row → mutate → history → commit.
         row = self._get_org_component(
-            component_id, username=username, session_role=session_role, for_update=True
+            component_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         self._apply_remove(row, payload, actor=username)
         self._commit_or_conflict(detail="Unable to remove component")
@@ -724,11 +738,12 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> SerializedComponentOut:
         to_status = payload.to_status.strip().lower()
         # Lock once; remove+install (or status move) commit together — no multi-commit race window.
         row = self._get_org_component(
-            component_id, username=username, session_role=session_role, for_update=True
+            component_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
 
         if to_status == "installed":
@@ -813,17 +828,19 @@ class ComponentService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> AircraftConfigurationOut:
         aircraft = self.fleet.get_aircraft(aircraft_id)
         if aircraft is None or aircraft.status != "active":
             raise HTTPException(status_code=404, detail="Aircraft not found")
-        self.assert_org_access(
+        self.org.assert_resource_visible(
             username=username,
             session_role=session_role,
             organization_id=aircraft.organization_id,
+            session_org_id=session_org_id,
         )
         rows = self.repo.list_components(
-            organization_id=aircraft.organization_id,
+            organization_id=session_org_id,
             aircraft_id=aircraft_id,
             component_status="installed",
             with_catalog=True,

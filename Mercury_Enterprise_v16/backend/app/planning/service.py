@@ -423,10 +423,15 @@ class PlanningService:
     def assert_org_access(self, *, username: str, session_role: str, organization_id: str) -> None:
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=organization_id)
 
-    def _require_live(self, row, *, username: str, session_role: str, not_found: str):
+    def _require_live(self, row, *, username: str, session_role: str, session_org_id: str, not_found: str):
         if row is None or getattr(row, "deleted_at", None) is not None:
             raise HTTPException(status_code=404, detail=not_found)
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     # --- serializers ---
@@ -597,11 +602,17 @@ class PlanningService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> ProgramRevisionOut:
         program = self.repo.get_program(program_id, for_update=True)
         if program is None or program.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Program not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=program.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=program.organization_id,
+            session_org_id=session_org_id,
+        )
         now = _utcnow()
         # Supersede current active revision — never overwrite.
         if payload.activate and program.current_revision_id:
@@ -628,11 +639,18 @@ class PlanningService:
         self.repo.refresh(rev)
         return self.revision_out(rev)
 
-    def list_revisions(self, program_id: str, *, username: str, session_role: str) -> list[ProgramRevisionOut]:
+    def list_revisions(
+        self, program_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> list[ProgramRevisionOut]:
         program = self.repo.get_program(program_id)
         if program is None:
             raise HTTPException(status_code=404, detail="Program not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=program.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=program.organization_id,
+            session_org_id=session_org_id,
+        )
         return [self.revision_out(r) for r in self.repo.list_revisions(program_id)]
 
     # --- MPD ---
@@ -659,7 +677,12 @@ class PlanningService:
         rev = self.repo.get_revision(payload.program_revision_id)
         if rev is None:
             raise HTTPException(status_code=404, detail="Program revision not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=rev.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=rev.organization_id,
+            session_org_id=session_org_id,
+        )
         now = _utcnow()
         row = MpdTask(
             organization_id=rev.organization_id,
@@ -739,9 +762,9 @@ class PlanningService:
             )
         ]
 
-    def get_check(self, check_id: str, *, username: str, session_role: str) -> CheckOut:
+    def get_check(self, check_id: str, *, username: str, session_role: str, session_org_id: str) -> CheckOut:
         row = self._require_live(
-            self.repo.get_check(check_id), username=username, session_role=session_role, not_found="Maintenance check not found"
+            self.repo.get_check(check_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Maintenance check not found"
         )
         return self.check_out(row)
 
@@ -828,9 +851,9 @@ class PlanningService:
             )
         ]
 
-    def get_ad(self, ad_id: str, *, username: str, session_role: str) -> AdOut:
+    def get_ad(self, ad_id: str, *, username: str, session_role: str, session_org_id: str) -> AdOut:
         row = self._require_live(
-            self.repo.get_ad(ad_id), username=username, session_role=session_role, not_found="Airworthiness directive not found"
+            self.repo.get_ad(ad_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Airworthiness directive not found"
         )
         return self.ad_out(row)
 
@@ -899,9 +922,9 @@ class PlanningService:
             )
         ]
 
-    def get_sb(self, sb_id: str, *, username: str, session_role: str) -> SbOut:
+    def get_sb(self, sb_id: str, *, username: str, session_role: str, session_org_id: str) -> SbOut:
         row = self._require_live(
-            self.repo.get_sb(sb_id), username=username, session_role=session_role, not_found="Service bulletin not found"
+            self.repo.get_sb(sb_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Service bulletin not found"
         )
         return self.sb_out(row)
 
@@ -969,9 +992,9 @@ class PlanningService:
             )
         ]
 
-    def get_eo(self, eo_id: str, *, username: str, session_role: str) -> EoOut:
+    def get_eo(self, eo_id: str, *, username: str, session_role: str, session_org_id: str) -> EoOut:
         row = self._require_live(
-            self.repo.get_eo(eo_id), username=username, session_role=session_role, not_found="Engineering order not found"
+            self.repo.get_eo(eo_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Engineering order not found"
         )
         return self.eo_out(row)
 
@@ -1002,11 +1025,14 @@ class PlanningService:
         self.repo.refresh(row)
         return self.eo_out(row)
 
-    def approve_eo(self, eo_id: str, *, username: str, session_role: str) -> EoOut:
-        row = self.repo.get_eo(eo_id)
-        if row is None or row.deleted_at is not None:
-            raise HTTPException(status_code=404, detail="Engineering order not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=row.organization_id)
+    def approve_eo(self, eo_id: str, *, username: str, session_role: str, session_org_id: str) -> EoOut:
+        row = self._require_live(
+            self.repo.get_eo(eo_id),
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+            not_found="Engineering order not found",
+        )
         if row.status not in {"draft", "in_review"}:
             raise HTTPException(status_code=409, detail=f"Cannot approve from status '{row.status}'")
         row.status = "approved"
@@ -1059,9 +1085,9 @@ class PlanningService:
             )
         ]
 
-    def get_defect(self, defect_id: str, *, username: str, session_role: str) -> DefectOut:
+    def get_defect(self, defect_id: str, *, username: str, session_role: str, session_org_id: str) -> DefectOut:
         row = self._require_live(
-            self.repo.get_defect(defect_id), username=username, session_role=session_role, not_found="Deferred defect not found"
+            self.repo.get_defect(defect_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Deferred defect not found"
         )
         return self.defect_out(row)
 
@@ -1144,9 +1170,9 @@ class PlanningService:
             )
         ]
 
-    def get_mel(self, mel_id: str, *, username: str, session_role: str) -> MelItemOut:
+    def get_mel(self, mel_id: str, *, username: str, session_role: str, session_org_id: str) -> MelItemOut:
         row = self._require_live(
-            self.repo.get_mel(mel_id), username=username, session_role=session_role, not_found="MEL/CDL item not found"
+            self.repo.get_mel(mel_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="MEL/CDL item not found"
         )
         return self.mel_out(row)
 
@@ -1446,11 +1472,14 @@ class PlanningService:
             )
         ]
 
-    def get_workforce_line(self, line_id: str, *, username: str, session_role: str) -> WorkforcePlanLineOut:
+    def get_workforce_line(
+        self, line_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> WorkforcePlanLineOut:
         row = self._require_live(
             self.repo.get_workforce_line(line_id),
             username=username,
             session_role=session_role,
+            session_org_id=session_org_id,
             not_found="Workforce plan line not found",
         )
         return self.workforce_out(row)
@@ -1466,7 +1495,7 @@ class PlanningService:
     ) -> WorkforcePlanLineOut:
         row = self.repo.get_workforce_line(line_id, for_update=True)
         row = self._require_live(
-            row, username=username, session_role=session_role, not_found="Workforce plan line not found"
+            row, username=username, session_role=session_role, session_org_id=session_org_id, not_found="Workforce plan line not found"
         )
         org_id = row.organization_id
         self.resolve_org_id(
@@ -1803,7 +1832,12 @@ class PlanningService:
         check = self.repo.get_check(payload.check_id, for_update=True)
         if check is None or check.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Maintenance check not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=check.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=check.organization_id,
+            session_org_id=session_org_id,
+        )
         if not check.aircraft_id:
             raise HTTPException(status_code=409, detail="Check has no aircraft")
         if check.generated_work_package_id:

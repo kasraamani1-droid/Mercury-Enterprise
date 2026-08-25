@@ -34,16 +34,32 @@ def active_workspace_org() -> str:
 
 def require_requested_org(*, session_org_id: str, requested_org_id: str | None) -> str:
     """Resolve a list/create org id to the active workspace only."""
-    session_org = (session_org_id or active_workspace_org() or "").strip()
+    session_org = require_active_workspace(session_org_id=session_org_id)
     requested = (requested_org_id or session_org).strip()
-    if not session_org:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="organization_id required")
     if requested != session_org:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Active workspace does not match requested organization",
         )
     return session_org
+
+
+def require_active_workspace(*, session_org_id: str | None = None) -> str:
+    """Return the authenticated workspace id, or deny when none is bound.
+
+    An explicit ``session_org_id`` (including empty string) is authoritative and
+    does not fall back to ContextVar. ContextVar is only used when the argument
+    is omitted, for async middleware-bound HTTP. FastAPI may reuse threadpool
+    workers, so a leftover ContextVar must never resurrect a workspace after
+    the session has none.
+    """
+    if session_org_id is None:
+        active = active_workspace_org()
+    else:
+        active = str(session_org_id).strip()
+    if not active:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Active workspace required")
+    return active
 
 
 def deny_foreign_workspace(
@@ -54,11 +70,10 @@ def deny_foreign_workspace(
 ) -> None:
     """404 when a resource org does not match the bound active workspace.
 
-    Prefer the explicit session organization id. ContextVar is a fallback for
-    async middleware-bound HTTP requests; it is not sufficient alone because
-    FastAPI runs sync dependencies and endpoints on different threadpool workers.
+    Empty active workspace is denied (fail closed). Do not treat missing
+    session_org_id plus empty ContextVar as allow.
     """
-    active = str(session_org_id or "").strip() or active_workspace_org()
+    active = require_active_workspace(session_org_id=session_org_id)
     org_id = str(organization_id or "").strip()
-    if active and org_id != active:
+    if not org_id or org_id != active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)

@@ -416,13 +416,19 @@ class MaintenanceService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
         for_update: bool = False,
         with_events: bool = False,
     ) -> MaintenanceTask:
         row = self.repo.get_task(task_id, for_update=for_update, with_events=with_events)
         if row is None:
             raise HTTPException(status_code=404, detail="Maintenance task not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     # --- fault codes ---
@@ -556,13 +562,13 @@ class MaintenanceService:
         )
         return [self.task_out(r) for r in rows]
 
-    def get_task(self, task_id: str, *, username: str, session_role: str) -> TaskOut:
-        return self.task_out(self._get_org_task(task_id, username=username, session_role=session_role))
+    def get_task(self, task_id: str, *, username: str, session_role: str, session_org_id: str) -> TaskOut:
+        return self.task_out(self._get_org_task(task_id, username=username, session_role=session_role, session_org_id=session_org_id))
 
     def get_task_audit_trail(
-        self, task_id: str, *, username: str, session_role: str
+        self, task_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> TaskAuditTrailOut:
-        task = self._get_org_task(task_id, username=username, session_role=session_role, with_events=True)
+        task = self._get_org_task(task_id, username=username, session_role=session_role, session_org_id=session_org_id, with_events=True)
         events = self.repo.list_certification_events(task.id)
         sig_ids = [e.signature_id for e in events if e.signature_id]
         signatures = self.repo.list_signatures_by_ids(sig_ids) if sig_ids else []
@@ -714,8 +720,9 @@ class MaintenanceService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> TaskOut:
-        task = self._get_org_task(task_id, username=username, session_role=session_role, for_update=True)
+        task = self._get_org_task(task_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if payload.expected_version is not None and int(task.version or 1) != payload.expected_version:
             raise HTTPException(status_code=409, detail="Task version conflict")
         current = (task.status or "open").strip().lower()
@@ -887,6 +894,7 @@ class MaintenanceService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> CertifyOut:
         if payload.step not in CERT_STEP_SET:
             raise HTTPException(status_code=400, detail="Invalid certification step")
@@ -894,7 +902,12 @@ class MaintenanceService:
             raise HTTPException(status_code=400, detail="Invalid signature method")
 
         task = self._get_org_task(
-            task_id, username=username, session_role=session_role, for_update=True, with_events=True
+            task_id,
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+            for_update=True,
+            with_events=True,
         )
         if task.status in TERMINAL_STATUSES or task.status == "released":
             raise HTTPException(status_code=409, detail="Task is already finalized")
@@ -1085,11 +1098,18 @@ class MaintenanceService:
             log_entry_id=log_entry_id,
         )
 
-    def get_signature(self, signature_id: str, *, username: str, session_role: str) -> DigitalSignatureOut:
+    def get_signature(
+        self, signature_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> DigitalSignatureOut:
         row = self.repo.get_signature(signature_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Signature not found")
-        self.assert_org_access(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return self.signature_out(row)
 
     def _logbook_release_details(
@@ -1152,13 +1172,17 @@ class MaintenanceService:
         summary: str = "",
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> TechnicalLogOut:
         """Append-only amendment: original entry is never mutated."""
         original = self.repo.get_log_entry(entry_id)
         if original is None:
             raise HTTPException(status_code=404, detail="Logbook entry not found")
-        self.assert_org_access(
-            username=username, session_role=session_role, organization_id=original.organization_id
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=original.organization_id,
+            session_org_id=session_org_id,
         )
         reason_text = (reason or "").strip()
         if len(reason_text) < 3:

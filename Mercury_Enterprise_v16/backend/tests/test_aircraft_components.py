@@ -223,6 +223,7 @@ def test_install_remove_each_use_single_commit():
                 ),
                 username="operator",
                 session_role="operator",
+                session_org_id="org-aviation-east",
             )
             assert commits == ["commit"]
 
@@ -235,6 +236,7 @@ def test_install_remove_each_use_single_commit():
                 ),
                 username="operator",
                 session_role="operator",
+                session_org_id="org-aviation-east",
             )
             assert commits == ["commit", "commit"]
     finally:
@@ -293,6 +295,7 @@ def test_transfer_remove_and_install_single_transaction():
                 ),
                 username="operator",
                 session_role="operator",
+                session_org_id="org-aviation-east",
             )
         assert commits == ["commit"]
         assert out.component_status == "installed"

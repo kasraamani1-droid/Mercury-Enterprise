@@ -153,7 +153,7 @@ def list_revisions(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> list[ProgramRevisionOut]:
-    return _svc(db).list_revisions(program_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).list_revisions(program_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.post("/programs/{program_id}/revisions", response_model=ProgramRevisionOut, status_code=201)
@@ -164,7 +164,7 @@ def add_revision(
     session: dict[str, datetime | str] = Depends(require_planning_manage),
 ) -> ProgramRevisionOut:
     out = _svc(db).add_program_revision(
-        program_id, payload, username=str(session["operator"]), session_role=str(session["role"])
+        program_id, payload, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
     _audit(db, session, action="planning.program.revision.create", target_type="maintenance_program_revision", target_id=out.id, organization_id=out.organization_id, details=f"revision={out.revision_number}")
     return out
@@ -250,7 +250,7 @@ def get_check(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> CheckOut:
-    return _svc(db).get_check(check_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_check(check_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.post("/checks/generate-package", response_model=GeneratePackageOut, status_code=201)
@@ -316,7 +316,7 @@ def get_ad(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> AdOut:
-    return _svc(db).get_ad(ad_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_ad(ad_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/service-bulletins", response_model=list[SbOut])
@@ -359,7 +359,7 @@ def get_sb(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> SbOut:
-    return _svc(db).get_sb(sb_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_sb(sb_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/engineering-orders", response_model=list[EoOut])
@@ -402,7 +402,7 @@ def get_eo(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> EoOut:
-    return _svc(db).get_eo(eo_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_eo(eo_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.post("/engineering-orders/{eo_id}/approve", response_model=EoOut)
@@ -411,7 +411,7 @@ def approve_eo(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_manage),
 ) -> EoOut:
-    out = _svc(db).approve_eo(eo_id, username=str(session["operator"]), session_role=str(session["role"]))
+    out = _svc(db).approve_eo(eo_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
     _audit(db, session, action="planning.eo.approve", target_type="engineering_order", target_id=out.id, organization_id=out.organization_id)
     return out
 
@@ -458,7 +458,7 @@ def get_defect(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> DefectOut:
-    return _svc(db).get_defect(defect_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_defect(defect_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/mel-items", response_model=list[MelItemOut])
@@ -501,7 +501,7 @@ def get_mel(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> MelItemOut:
-    return _svc(db).get_mel(mel_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_mel(mel_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.put("/utilization", response_model=UtilizationOut)
@@ -600,7 +600,7 @@ def get_workforce(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_planning_read),
 ) -> WorkforcePlanLineOut:
-    return _svc(db).get_workforce_line(line_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_workforce_line(line_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.patch("/workforce-plan-lines/{line_id}", response_model=WorkforcePlanLineOut)

@@ -293,6 +293,11 @@ def test_create_draft_duplicate_and_admin_activate() -> None:
     )
     assert again.status_code == 409
     login("admin")
+    switched = client.post(
+        "/api/v1/auth/context",
+        json={"organization_id": "org-aviation-east", "site_id": "site-cyul"},
+    )
+    assert switched.status_code == 200, switched.text
     activated = client.post(f"/api/v1/publications/{pub_id}/revisions/{draft.json()['id']}/activate")
     assert activated.status_code == 200, activated.text
     assert activated.json()["status"] == "current"

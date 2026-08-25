@@ -138,7 +138,10 @@ def get_employee(
     session: dict[str, datetime | str] = Depends(require_personnel_read),
 ) -> EmployeeOut:
     return _svc(db).get_employee(
-        employee_id, username=str(session["operator"]), session_role=str(session["role"])
+        employee_id,
+        username=str(session["operator"]),
+        session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
 
 
@@ -154,6 +157,7 @@ def update_employee(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -174,7 +178,10 @@ def list_qualifications(
     session: dict[str, datetime | str] = Depends(require_personnel_read),
 ) -> list[QualificationOut]:
     return _svc(db).list_qualifications(
-        employee_id, username=str(session["operator"]), session_role=str(session["role"])
+        employee_id,
+        username=str(session["operator"]),
+        session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
 
 
@@ -190,6 +197,7 @@ def create_qualification(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     employee = _svc(db).repo.get_employee(employee_id)
     _audit(
@@ -211,7 +219,10 @@ def list_authorizations(
     session: dict[str, datetime | str] = Depends(require_personnel_read),
 ) -> list[AuthorizationOut]:
     return _svc(db).list_authorizations(
-        employee_id, username=str(session["operator"]), session_role=str(session["role"])
+        employee_id,
+        username=str(session["operator"]),
+        session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
 
 
@@ -227,6 +238,7 @@ def create_authorization(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     employee = _svc(db).repo.get_employee(employee_id)
     _audit(
@@ -248,7 +260,10 @@ def list_stamps(
     session: dict[str, datetime | str] = Depends(require_personnel_read),
 ) -> list[StampOut]:
     return _svc(db).list_stamps(
-        employee_id, username=str(session["operator"]), session_role=str(session["role"])
+        employee_id,
+        username=str(session["operator"]),
+        session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
 
 
@@ -264,6 +279,7 @@ def create_stamp(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     employee = _svc(db).repo.get_employee(employee_id)
     _audit(

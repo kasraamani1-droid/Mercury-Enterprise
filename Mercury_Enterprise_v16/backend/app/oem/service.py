@@ -684,6 +684,7 @@ class OemService:
             PublicationUpdate(manufacturer_id=fleet_id),
             username=str(session.get("operator") or ""),
             session_role=str(session.get("role") or ""),
+            session_org_id=org_id,
         )
         return OemReferenceOut(
             id=updated.id,

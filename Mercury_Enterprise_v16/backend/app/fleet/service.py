@@ -279,7 +279,7 @@ class FleetService:
         username: str,
         session_role: str,
         organization_id: str,
-        session_org_id: str | None = None,
+        session_org_id: str,
     ) -> None:
         self.org.assert_resource_visible(
             username=username,

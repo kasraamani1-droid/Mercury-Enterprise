@@ -193,7 +193,7 @@ def get_package(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_read),
 ) -> WorkPackageOut:
-    return _svc(db).get_package(package_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_package(package_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/orders", response_model=list[WorkOrderOut])
@@ -250,7 +250,7 @@ def get_order(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_read),
 ) -> WorkOrderOut:
-    return _svc(db).get_order(order_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_order(order_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/job-cards", response_model=list[JobCardOut])
@@ -309,7 +309,7 @@ def get_job_card(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_wo_read),
 ) -> JobCardOut:
-    return _svc(db).get_job_card(job_card_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_job_card(job_card_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.post("/job-cards/{job_card_id}/assign", response_model=JobCardOut)
@@ -324,6 +324,7 @@ def assign_job_card(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -349,6 +350,7 @@ def transition_job_card(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -378,6 +380,7 @@ def complete_job_card_work(
         actual_hours=payload.actual_hours,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -404,6 +407,7 @@ def inspect_job_card(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -430,6 +434,7 @@ def release_job_card(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -451,7 +456,7 @@ def list_attachments(
     session: dict[str, datetime | str] = Depends(require_wo_read),
 ) -> list[JobCardAttachmentOut]:
     return _svc(db).list_attachments(
-        job_card_id, username=str(session["operator"]), session_role=str(session["role"])
+        job_card_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -467,6 +472,7 @@ def add_attachment(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,

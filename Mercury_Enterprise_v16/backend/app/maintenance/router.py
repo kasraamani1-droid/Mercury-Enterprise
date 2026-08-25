@@ -189,7 +189,7 @@ def get_task(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_maintenance_read),
 ) -> TaskOut:
-    return _svc(db).get_task(task_id, username=str(session["operator"]), session_role=str(session["role"]))
+    return _svc(db).get_task(task_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
 
 
 @router.get("/tasks/{task_id}/audit-trail", response_model=TaskAuditTrailOut)
@@ -199,7 +199,7 @@ def get_task_audit_trail(
     session: dict[str, datetime | str] = Depends(require_maintenance_read),
 ) -> TaskAuditTrailOut:
     return _svc(db).get_task_audit_trail(
-        task_id, username=str(session["operator"]), session_role=str(session["role"])
+        task_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -215,6 +215,7 @@ def transition_task(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -245,6 +246,7 @@ def certify_task(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -317,6 +319,7 @@ def amend_logbook(
         summary=payload.summary,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -489,5 +492,5 @@ def get_signature(
     session: dict[str, datetime | str] = Depends(require_maintenance_read),
 ) -> DigitalSignatureOut:
     return _svc(db).get_signature(
-        signature_id, username=str(session["operator"]), session_role=str(session["role"])
+        signature_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )

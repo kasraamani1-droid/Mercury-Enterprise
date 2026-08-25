@@ -214,7 +214,7 @@ def get_serialized(
     session: dict[str, datetime | str] = Depends(require_component_read),
 ) -> SerializedComponentOut:
     svc = _svc(db)
-    row = svc._get_org_component(component_id, username=str(session["operator"]), session_role=str(session["role"]))
+    row = svc._get_org_component(component_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
     return svc.component_out(row)
 
 
@@ -254,6 +254,7 @@ def install_component(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -279,6 +280,7 @@ def remove_component(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -304,6 +306,7 @@ def transfer_component(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -329,6 +332,7 @@ def update_life_limits(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -354,6 +358,7 @@ def update_time_cycles(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -374,7 +379,7 @@ def component_history(
     session: dict[str, datetime | str] = Depends(require_component_read),
 ) -> list[HistoryOut]:
     svc = _svc(db)
-    row = svc._get_org_component(component_id, username=str(session["operator"]), session_role=str(session["role"]))
+    row = svc._get_org_component(component_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"]))
     history = svc.repo.list_history(organization_id=row.organization_id, component_id=row.id)
     return [svc.history_out(h) for h in history]
 
@@ -414,4 +419,5 @@ def aircraft_configuration(
         aircraft_id,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )

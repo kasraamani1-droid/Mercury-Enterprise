@@ -345,27 +345,46 @@ class WorkOrderService:
             created_at=row.created_at,
         )
 
-    def _get_org_package(self, package_id: str, *, username: str, session_role: str, for_update: bool = False) -> WorkPackage:
+    def _get_org_package(
+        self, package_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
+    ) -> WorkPackage:
         row = self.repo.get_package(package_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Work package not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
-    def _get_org_order(self, order_id: str, *, username: str, session_role: str, for_update: bool = False) -> WorkOrder:
+    def _get_org_order(
+        self, order_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
+    ) -> WorkOrder:
         row = self.repo.get_order(order_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Work order not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     def _get_org_card(
-        self, job_card_id: str, *, username: str, session_role: str, for_update: bool = False
+        self, job_card_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
     ) -> JobCard:
         row = self.repo.get_job_card(job_card_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Job card not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     def _employee_in_org(self, employee_id: str | None, org_id: str) -> None:
@@ -445,8 +464,8 @@ class WorkOrderService:
         self.repo.refresh(row)
         return self.package_out(row)
 
-    def get_package(self, package_id: str, *, username: str, session_role: str) -> WorkPackageOut:
-        return self.package_out(self._get_org_package(package_id, username=username, session_role=session_role))
+    def get_package(self, package_id: str, *, username: str, session_role: str, session_org_id: str) -> WorkPackageOut:
+        return self.package_out(self._get_org_package(package_id, username=username, session_role=session_role, session_org_id=session_org_id))
 
     # --- work orders ---
     def list_orders(self, *, username: str, session_role: str, session_org_id: str, **filters) -> list[WorkOrderOut]:
@@ -475,7 +494,7 @@ class WorkOrderService:
         session_org_id: str,
     ) -> WorkOrderOut:
         package = self._get_org_package(
-            payload.work_package_id, username=username, session_role=session_role, for_update=True
+            payload.work_package_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         org_id = package.organization_id
         if payload.organization_id and payload.organization_id != org_id:
@@ -538,8 +557,8 @@ class WorkOrderService:
         )
         return self.order_out(row)
 
-    def get_order(self, order_id: str, *, username: str, session_role: str) -> WorkOrderOut:
-        return self.order_out(self._get_org_order(order_id, username=username, session_role=session_role))
+    def get_order(self, order_id: str, *, username: str, session_role: str, session_org_id: str) -> WorkOrderOut:
+        return self.order_out(self._get_org_order(order_id, username=username, session_role=session_role, session_org_id=session_org_id))
 
     # --- job cards ---
     def list_job_cards(self, *, username: str, session_role: str, session_org_id: str, **filters) -> list[JobCardOut]:
@@ -569,7 +588,7 @@ class WorkOrderService:
         session_org_id: str,
     ) -> JobCardOut:
         order = self._get_org_order(
-            payload.work_order_id, username=username, session_role=session_role, for_update=True
+            payload.work_order_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         org_id = order.organization_id
         priority = (payload.priority or "normal").strip().lower()
@@ -657,8 +676,8 @@ class WorkOrderService:
         self.repo.refresh(row)
         return self.job_card_out(row)
 
-    def get_job_card(self, job_card_id: str, *, username: str, session_role: str) -> JobCardOut:
-        return self.job_card_out(self._get_org_card(job_card_id, username=username, session_role=session_role))
+    def get_job_card(self, job_card_id: str, *, username: str, session_role: str, session_org_id: str) -> JobCardOut:
+        return self.job_card_out(self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id))
 
     def assign_job_card(
         self,
@@ -667,8 +686,9 @@ class WorkOrderService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardOut:
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if payload.expected_version is not None and int(card.version or 1) != payload.expected_version:
             raise HTTPException(status_code=409, detail="Job card version conflict")
         if card.status in TERMINAL_MUTATION_BLOCK | {"waiting_inspection", "completed"}:
@@ -703,8 +723,9 @@ class WorkOrderService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardOut:
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if payload.expected_version is not None and int(card.version or 1) != payload.expected_version:
             raise HTTPException(status_code=409, detail="Job card version conflict")
         current = card.status
@@ -821,8 +842,9 @@ class WorkOrderService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardAttachmentOut:
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if card.status in TERMINAL_MUTATION_BLOCK:
             raise HTTPException(status_code=409, detail="Cannot attach files to released or closed job cards")
         row = JobCardAttachment(
@@ -841,8 +863,10 @@ class WorkOrderService:
         self.repo.refresh(row)
         return self.attachment_out(row)
 
-    def list_attachments(self, job_card_id: str, *, username: str, session_role: str) -> list[JobCardAttachmentOut]:
-        self._get_org_card(job_card_id, username=username, session_role=session_role)
+    def list_attachments(
+        self, job_card_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> list[JobCardAttachmentOut]:
+        self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id)
         return [self.attachment_out(r) for r in self.repo.list_attachments(job_card_id)]
 
     def inspect_job_card(
@@ -852,8 +876,9 @@ class WorkOrderService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardOut:
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if not card.maintenance_task_id:
             raise HTTPException(status_code=409, detail="Job card has no linked maintenance task")
         if card.status in TERMINAL_MUTATION_BLOCK:
@@ -912,8 +937,9 @@ class WorkOrderService:
             ),
             username=username,
             session_role=session_role,
+            session_org_id=session_org_id,
         )
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if step == "independent_inspection":
             card.independent_inspector_employee_id = payload.employee_id
         else:
@@ -940,9 +966,10 @@ class WorkOrderService:
         actual_hours: Decimal | None = None,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardOut:
         """Technician completion: sign performed + move card to waiting_inspection."""
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if not card.maintenance_task_id:
             raise HTTPException(status_code=409, detail="Job card has no linked maintenance task")
         if card.status not in {"accepted", "in_progress", "paused", "assigned"}:
@@ -959,8 +986,9 @@ class WorkOrderService:
             ),
             username=username,
             session_role=session_role,
+            session_org_id=session_org_id,
         )
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         card.status = "waiting_inspection"
         card.technician_employee_id = employee_id
         if actual_hours is not None:
@@ -982,8 +1010,9 @@ class WorkOrderService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> JobCardOut:
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         if not card.maintenance_task_id:
             raise HTTPException(status_code=409, detail="Job card has no linked maintenance task")
         if card.status == "released":
@@ -1035,6 +1064,7 @@ class WorkOrderService:
                 ),
                 username=username,
                 session_role=session_role,
+                session_org_id=session_org_id,
             )
         self.maintenance.sign_action(
             card.maintenance_task_id,
@@ -1048,9 +1078,10 @@ class WorkOrderService:
             ),
             username=username,
             session_role=session_role,
+            session_org_id=session_org_id,
         )
 
-        card = self._get_org_card(job_card_id, username=username, session_role=session_role, for_update=True)
+        card = self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True)
         card.status = "released"
         card.aca_employee_id = payload.employee_id
         if payload.actual_hours is not None:

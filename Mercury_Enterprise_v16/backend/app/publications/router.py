@@ -150,7 +150,7 @@ def publications_by_component(
     session: dict[str, datetime | str] = Depends(require_publication_read),
 ) -> ComponentPublicationOut:
     return _svc(db).publications_for_component(
-        component_id, username=str(session["operator"]), session_role=str(session["role"])
+        component_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -161,7 +161,7 @@ def publications_by_aircraft(
     session: dict[str, datetime | str] = Depends(require_publication_read),
 ) -> list[PublicationOut]:
     return _svc(db).publications_for_aircraft(
-        aircraft_id, username=str(session["operator"]), session_role=str(session["role"])
+        aircraft_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -227,7 +227,7 @@ def create_publication(
         organization_id=out.organization_id,
     )
     revisions = _svc(db).list_revisions(
-        out.id, username=str(session["operator"]), session_role=str(session["role"])
+        out.id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
     for rev in revisions:
         _audit(
@@ -259,7 +259,7 @@ def get_publication(
     session: dict[str, datetime | str] = Depends(require_publication_read),
 ) -> PublicationOut:
     return _svc(db).get_publication(
-        publication_id, username=str(session["operator"]), session_role=str(session["role"])
+        publication_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -275,6 +275,7 @@ def update_publication(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -300,6 +301,7 @@ def update_access_classification(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -320,7 +322,7 @@ def archive_publication(
     session: dict[str, datetime | str] = Depends(require_publication_admin),
 ) -> PublicationOut:
     out = _svc(db).archive_publication(
-        publication_id, username=str(session["operator"]), session_role=str(session["role"])
+        publication_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
     _audit(
         db,
@@ -341,7 +343,7 @@ def list_revisions(
     session: dict[str, datetime | str] = Depends(require_publication_read),
 ) -> list[RevisionOut]:
     return _svc(db).list_revisions(
-        publication_id, username=str(session["operator"]), session_role=str(session["role"])
+        publication_id, username=str(session["operator"]), session_role=str(session["role"]), session_org_id=str(session["organization_id"])
     )
 
 
@@ -368,6 +370,7 @@ def create_revision(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -403,6 +406,7 @@ def activate_revision(
         revision_id,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -428,6 +432,7 @@ def link_ata(
         ata_chapter_id,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,
@@ -453,6 +458,7 @@ def link_catalog(
         catalog_item_id,
         username=str(session["operator"]),
         session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
     )
     _audit(
         db,

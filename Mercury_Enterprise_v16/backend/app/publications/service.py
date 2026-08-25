@@ -293,6 +293,7 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
         for_update: bool = False,
         with_revisions: bool = False,
     ) -> Publication:
@@ -302,7 +303,10 @@ class PublicationService:
         if row is None:
             raise HTTPException(status_code=404, detail="Publication not found")
         self.org.assert_resource_visible(
-            username=username, session_role=session_role, organization_id=row.organization_id
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
         )
         return row
 
@@ -460,9 +464,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         row = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if row.status == "archived":
             raise HTTPException(status_code=409, detail="Archived publication cannot be updated")
@@ -503,9 +508,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         row = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         row.access_classification = payload.access_classification
         row.updated_at = _utcnow()
@@ -518,9 +524,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         row = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if row.status == "archived":
             raise HTTPException(status_code=409, detail="Publication already archived")
@@ -589,9 +596,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> RevisionOut:
         pub = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if pub.status == "archived":
             raise HTTPException(status_code=409, detail="Cannot revise archived publication")
@@ -624,9 +632,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> RevisionOut:
         pub = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if pub.status == "archived":
             raise HTTPException(status_code=409, detail="Cannot activate revision on archived publication")
@@ -647,8 +656,9 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> list[RevisionOut]:
-        pub = self._get_org_publication(publication_id, username=username, session_role=session_role)
+        pub = self._get_org_publication(publication_id, username=username, session_role=session_role, session_org_id=session_org_id)
         return [self.revision_out(r) for r in self.repo.list_revisions(pub.id)]
 
     def get_publication(
@@ -657,9 +667,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         return self.publication_out(
-            self._get_org_publication(publication_id, username=username, session_role=session_role)
+            self._get_org_publication(publication_id, username=username, session_role=session_role, session_org_id=session_org_id)
         )
 
     def search(
@@ -714,9 +725,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         pub = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if self.components.get_ata_chapter(ata_chapter_id) is None:
             raise HTTPException(status_code=404, detail="ATA chapter not found")
@@ -742,9 +754,10 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> PublicationOut:
         pub = self._get_org_publication(
-            publication_id, username=username, session_role=session_role, for_update=True
+            publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if self.components.get_catalog_item(catalog_item_id) is None:
             raise HTTPException(status_code=404, detail="Catalog item not found")
@@ -1001,22 +1014,26 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> ComponentPublicationOut:
         component = self.components.get_component(component_id, with_catalog=True)
         if component is None or component.status != "active":
             raise HTTPException(status_code=404, detail="Component not found")
-        self.assert_org_access(
-            username=username, session_role=session_role, organization_id=component.organization_id
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=component.organization_id,
+            session_org_id=session_org_id,
         )
         catalog = component.catalog_item
         ata_id = catalog.ata_chapter_id if catalog else None
         pubs_by_id: dict[str, Publication] = {}
         if catalog:
-            for p in self.repo.list_by_catalog_item(component.organization_id, catalog.id):
+            for p in self.repo.list_by_catalog_item(session_org_id, catalog.id):
                 pubs_by_id[p.id] = p
         if ata_id:
             for p in self.repo.list_publications(
-                organization_id=component.organization_id, ata_chapter_id=ata_id
+                organization_id=session_org_id, ata_chapter_id=ata_id
             ):
                 pubs_by_id[p.id] = p
         return ComponentPublicationOut(
@@ -1034,17 +1051,21 @@ class PublicationService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> list[PublicationOut]:
         aircraft = self.fleet.get_aircraft(aircraft_id)
         if aircraft is None or aircraft.status != "active":
             raise HTTPException(status_code=404, detail="Aircraft not found")
-        self.assert_org_access(
-            username=username, session_role=session_role, organization_id=aircraft.organization_id
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=aircraft.organization_id,
+            session_org_id=session_org_id,
         )
         return self.search(
             username=username,
             session_role=session_role,
-            session_org_id=aircraft.organization_id,
-            organization_id=aircraft.organization_id,
+            session_org_id=session_org_id,
+            organization_id=session_org_id,
             aircraft_model_id=aircraft.model_id,
         )

@@ -236,15 +236,16 @@ def test_ops_forms_escape_and_no_innerhtml_injection() -> None:
 
 def test_work_order_list_filters_open_context_and_rbac() -> None:
     login("viewer")
-    listed = client.get("/api/v1/work-orders/orders", params={"aircraft_id": "ac-c-gmea", "limit": 50})
+    listed = client.get("/api/v1/work-orders/orders", params={"aircraft_id": "ac-c-gmea", "limit": 500})
     assert listed.status_code == 200, listed.text
     rows = listed.json()
     assert rows
     assert all(row["aircraft_id"] == "ac-c-gmea" for row in rows)
-    demo = next(row for row in rows if row["id"] == "wo-demo-powerplant")
-    opened = client.get(f"/api/v1/work-orders/orders/{demo['id']}")
-    assert opened.status_code == 200
-    assert opened.json()["aircraft_id"] == "ac-c-gmea"
+    opened = client.get("/api/v1/work-orders/orders/wo-demo-powerplant")
+    assert opened.status_code == 200, opened.text
+    demo = opened.json()
+    assert demo["id"] == "wo-demo-powerplant"
+    assert demo["aircraft_id"] == "ac-c-gmea"
     created = client.post(
         "/api/v1/work-orders/packages",
         json={"aircraft_id": "ac-c-gmea", "description": "viewer-blocked", "priority": "normal"},

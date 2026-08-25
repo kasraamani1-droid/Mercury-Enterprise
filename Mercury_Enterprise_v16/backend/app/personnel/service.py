@@ -276,11 +276,18 @@ class PersonnelService:
     def assert_org_access(self, *, username: str, session_role: str, organization_id: str) -> None:
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=organization_id)
 
-    def _get_org_employee(self, employee_id: str, *, username: str, session_role: str) -> PersonnelEmployee:
+    def _get_org_employee(
+        self, employee_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> PersonnelEmployee:
         row = self.repo.get_employee(employee_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Employee not found")
-        self.org.assert_resource_visible(username=username, session_role=session_role, organization_id=row.organization_id)
+        self.org.assert_resource_visible(
+            username=username,
+            session_role=session_role,
+            organization_id=row.organization_id,
+            session_org_id=session_org_id,
+        )
         return row
 
     @staticmethod
@@ -404,8 +411,14 @@ class PersonnelService:
         self.repo.refresh(row)
         return self.employee_out(row)
 
-    def get_employee(self, employee_id: str, *, username: str, session_role: str) -> EmployeeOut:
-        return self.employee_out(self._get_org_employee(employee_id, username=username, session_role=session_role))
+    def get_employee(
+        self, employee_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> EmployeeOut:
+        return self.employee_out(
+            self._get_org_employee(
+                employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+            )
+        )
 
     def update_employee(
         self,
@@ -414,8 +427,11 @@ class PersonnelService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> EmployeeOut:
-        row = self._get_org_employee(employee_id, username=username, session_role=session_role)
+        row = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         if payload.full_name is not None:
             row.full_name = payload.full_name.strip()
         if payload.department_id is not None:
@@ -437,9 +453,11 @@ class PersonnelService:
         return self.employee_out(row)
 
     def list_qualifications(
-        self, employee_id: str, *, username: str, session_role: str
+        self, employee_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[QualificationOut]:
-        self._get_org_employee(employee_id, username=username, session_role=session_role)
+        self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         return [self.qualification_out(r) for r in self.repo.list_qualifications(employee_id)]
 
     def create_qualification(
@@ -449,8 +467,11 @@ class PersonnelService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> QualificationOut:
-        employee = self._get_org_employee(employee_id, username=username, session_role=session_role)
+        employee = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         qtype = payload.qualification_type.strip().lower()
         if qtype not in QUALIFICATION_TYPES:
             raise HTTPException(status_code=400, detail="Invalid qualification type")
@@ -471,9 +492,11 @@ class PersonnelService:
         return self.qualification_out(row)
 
     def list_authorizations(
-        self, employee_id: str, *, username: str, session_role: str
+        self, employee_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[AuthorizationOut]:
-        self._get_org_employee(employee_id, username=username, session_role=session_role)
+        self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         return [self.authorization_out(r) for r in self.repo.list_authorizations(employee_id)]
 
     def create_authorization(
@@ -483,8 +506,11 @@ class PersonnelService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> AuthorizationOut:
-        employee = self._get_org_employee(employee_id, username=username, session_role=session_role)
+        employee = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         atype = payload.auth_type.strip().lower()
         if atype not in AUTH_TYPES:
             raise HTTPException(status_code=400, detail="Invalid authorization type")
@@ -522,8 +548,11 @@ class PersonnelService:
         *,
         username: str,
         session_role: str,
+        session_org_id: str,
     ) -> StampOut:
-        employee = self._get_org_employee(employee_id, username=username, session_role=session_role)
+        employee = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         row = DigitalStampProfile(
             employee_id=employee.id,
             stamp_code=payload.stamp_code.strip(),
@@ -536,6 +565,10 @@ class PersonnelService:
         self.repo.refresh(row)
         return self.stamp_out(row)
 
-    def list_stamps(self, employee_id: str, *, username: str, session_role: str) -> list[StampOut]:
-        employee = self._get_org_employee(employee_id, username=username, session_role=session_role)
+    def list_stamps(
+        self, employee_id: str, *, username: str, session_role: str, session_org_id: str
+    ) -> list[StampOut]:
+        employee = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
         return [self.stamp_out(row) for row in self.repo.list_stamps(employee.id)]
