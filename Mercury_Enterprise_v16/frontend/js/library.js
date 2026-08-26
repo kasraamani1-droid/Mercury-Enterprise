@@ -71,7 +71,7 @@ function renderDesk({ canManage, types, manufacturers, models, ata }) {
         <select name="aircraft_model_id"><option value="">Model (optional)</option>${optionList(models, "id", (row) => row.name || row.code || row.id)}</select>
         <select name="ata_chapter_id"><option value="">ATA (optional)</option>${optionList(ata, "id", (row) => `${row.chapter_number || row.code || row.id} · ${row.title || row.name || ""}`)}</select>
         <input name="authority" maxlength="120" placeholder="Authority" />
-        <select name="access_classification"><option value="internal">internal</option><option value="restricted">restricted</option><option value="licensed">licensed</option><option value="public">public</option></select>
+        <select name="access_classification"><option value="internal">internal</option><option value="public">public</option></select>
         <input name="revision_number" placeholder="Initial revision (optional)" />
         <select name="storage_kind"><option value="none">storage none</option><option value="external_url">external_url</option></select>
         <input name="storage_uri" placeholder="Locator URI" />
@@ -237,7 +237,8 @@ async function handleDeskSubmit(form) {
   if (values.ata_chapter_id) body.ata_chapter_id = values.ata_chapter_id;
   if (values.revision_number) {
     body.revision_number = values.revision_number;
-    body.activate_revision = true;
+    // Draft only; activation requires publication.admin via dedicated endpoint.
+    body.activate_revision = false;
   }
   const result = await runLocked(`lib-create:${body.publication_number}`, () => softMutate("/publications", { body }));
   if (!result) return;

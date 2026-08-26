@@ -41,7 +41,8 @@ class PublicationCreate(BaseModel):
     effective_date: datetime | None = None
     storage: StorageRefIn | None = None
     change_summary: str = ""
-    activate_revision: bool = True
+    # Activation is publication.admin only (create defaults to draft revision).
+    activate_revision: bool = False
 
 
 class PublicationUpdate(BaseModel):

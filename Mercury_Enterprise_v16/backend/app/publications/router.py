@@ -59,6 +59,15 @@ def require_publication_admin(request: Request, db: Session = Depends(get_db)) -
     return session
 
 
+def _session_has_publication_admin(db: Session, session: dict[str, datetime | str]) -> bool:
+    if permissions_allowed(db, session, ("publication.admin",)):
+        return True
+    username = str(session.get("operator", ""))
+    record = operator_store.get(username)
+    global_role = record["role"] if record else str(session.get("role", ""))
+    return has_permissions(global_role, ("publication.admin",))
+
+
 def _svc(db: Session) -> PublicationService:
     return PublicationService(db)
 
@@ -211,11 +220,13 @@ def create_publication(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_publication_manage),
 ) -> PublicationOut:
+    allow_admin = _session_has_publication_admin(db, session)
     out = _svc(db).create_publication(
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
         session_org_id=str(session["organization_id"]),
+        allow_publication_admin=allow_admin,
     )
     _audit(
         db,
@@ -354,23 +365,18 @@ def create_revision(
     db: Session = Depends(get_db),
     session: dict[str, datetime | str] = Depends(require_publication_manage),
 ) -> RevisionOut:
-    if payload.activate:
-        # Activation is publication.admin only (same gate as dedicated activate endpoint).
-        if not permissions_allowed(db, session, ("publication.admin",)):
-            username = str(session.get("operator", ""))
-            record = operator_store.get(username)
-            global_role = record["role"] if record else str(session.get("role", ""))
-            if not has_permissions(global_role, ("publication.admin",)):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Activating a revision requires publication.admin",
-                )
+    if payload.activate and not _session_has_publication_admin(db, session):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Activating a revision requires publication.admin",
+        )
     out = _svc(db).create_revision(
         publication_id,
         payload,
         username=str(session["operator"]),
         session_role=str(session["role"]),
         session_org_id=str(session["organization_id"]),
+        allow_publication_admin=_session_has_publication_admin(db, session),
     )
     _audit(
         db,

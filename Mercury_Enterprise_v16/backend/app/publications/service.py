@@ -11,6 +11,7 @@ from ..components.repository import ComponentRepository
 from ..fleet.repository import FleetRepository
 from ..org.service import OrganizationService
 from ..org.workspace import require_requested_org
+from ..security.authorization import has_permissions
 from .models import (
     Publication,
     PublicationAtaLink,
@@ -37,6 +38,11 @@ from .storage import normalize_storage
 logger = logging.getLogger("mercury.publications")
 
 ACCESS_CLASSIFICATIONS = frozenset({"public", "internal", "restricted", "licensed"})
+# Operator/manager may register public|internal only. restricted|licensed require publication.admin.
+MANAGER_CREATE_CLASSIFICATIONS = frozenset({"public", "internal"})
+# Locators for these classifications are redacted unless caller has publication.admin.
+# "licensed" is a restriction label (OEM/demo locator sensitivity), NOT an authorization grant.
+PROTECTED_STORAGE_CLASSIFICATIONS = frozenset({"restricted", "licensed"})
 REVISION_STATUSES = frozenset({"draft", "current", "superseded", "archived"})
 
 MAINTENANCE_MANUAL_TYPES: list[tuple[str, str, str]] = [
@@ -287,6 +293,15 @@ class PublicationService:
     def assert_org_access(self, *, username: str, session_role: str, organization_id: str) -> None:
         self.org.assert_org_access(username=username, session_role=session_role, organization_id=organization_id)
 
+    @staticmethod
+    def _is_publication_admin(session_role: str) -> bool:
+        return has_permissions(session_role, ("publication.admin",))
+
+    def _reveal_storage(self, publication: Publication, *, session_role: str) -> bool:
+        if publication.access_classification not in PROTECTED_STORAGE_CLASSIFICATIONS:
+            return True
+        return self._is_publication_admin(session_role)
+
     def _get_org_publication(
         self,
         publication_id: str,
@@ -349,7 +364,16 @@ class PublicationService:
         )
 
     @staticmethod
-    def revision_out(row: PublicationRevision) -> RevisionOut:
+    def revision_out(row: PublicationRevision, *, reveal_storage: bool = True) -> RevisionOut:
+        storage_uri = row.storage_uri or ""
+        storage_object_key = row.storage_object_key or ""
+        storage_notes = row.storage_notes or ""
+        if not reveal_storage:
+            # Fail-closed: hide locators for restricted/licensed pubs from non-admins.
+            storage_uri = ""
+            storage_object_key = ""
+            if storage_notes and "registered_by=" not in storage_notes:
+                storage_notes = "redacted"
         return RevisionOut(
             id=row.id,
             organization_id=row.organization_id,
@@ -360,10 +384,10 @@ class PublicationService:
             status=row.status,
             supersedes_revision_id=row.supersedes_revision_id,
             storage_kind=row.storage_kind,
-            storage_uri=row.storage_uri or "",
-            storage_object_key=row.storage_object_key or "",
+            storage_uri=storage_uri,
+            storage_object_key=storage_object_key,
             storage_content_type=row.storage_content_type or "",
-            storage_notes=row.storage_notes or "",
+            storage_notes=storage_notes,
             change_summary=row.change_summary or "",
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -379,6 +403,7 @@ class PublicationService:
         username: str,
         session_role: str,
         session_org_id: str,
+        allow_publication_admin: bool = False,
     ) -> PublicationOut:
         org_id = self.resolve_org_id(
             username=username,
@@ -392,6 +417,17 @@ class PublicationService:
         access = (payload.access_classification or "internal").strip().lower()
         if access not in ACCESS_CLASSIFICATIONS:
             raise HTTPException(status_code=400, detail="Invalid access_classification")
+        is_admin = allow_publication_admin or self._is_publication_admin(session_role)
+        if access not in MANAGER_CREATE_CLASSIFICATIONS and not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Setting restricted/licensed classification requires publication.admin",
+            )
+        if payload.activate_revision and not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Activating a revision requires publication.admin",
+            )
         if payload.manufacturer_id and self.fleet.get_manufacturer(payload.manufacturer_id) is None:
             raise HTTPException(status_code=404, detail="Manufacturer not found")
         if payload.aircraft_model_id and self.fleet.get_model(payload.aircraft_model_id) is None:
@@ -448,7 +484,7 @@ class PublicationService:
                     effective_date=payload.effective_date,
                     storage=payload.storage or StorageRefIn(),
                     change_summary=payload.change_summary,
-                    activate=payload.activate_revision,
+                    activate=bool(payload.activate_revision and is_admin),
                 ),
                 actor=username,
             )
@@ -597,15 +633,22 @@ class PublicationService:
         username: str,
         session_role: str,
         session_org_id: str,
+        allow_publication_admin: bool = False,
     ) -> RevisionOut:
         pub = self._get_org_publication(
             publication_id, username=username, session_role=session_role, session_org_id=session_org_id, for_update=True
         )
         if pub.status == "archived":
             raise HTTPException(status_code=409, detail="Cannot revise archived publication")
+        is_admin = allow_publication_admin or self._is_publication_admin(session_role)
+        if payload.activate and not is_admin:
+            raise HTTPException(
+                status_code=403,
+                detail="Activating a revision requires publication.admin",
+            )
         row = self._create_revision_row(pub, payload, actor=username)
         self._commit_or_conflict(detail="Revision number conflict")
-        return self.revision_out(row)
+        return self.revision_out(row, reveal_storage=self._reveal_storage(pub, session_role=session_role))
 
     def _activate_revision_in_txn(self, publication: Publication, revision: PublicationRevision) -> None:
         now = _utcnow()
@@ -643,12 +686,13 @@ class PublicationService:
         if rev is None or rev.publication_id != pub.id:
             raise HTTPException(status_code=404, detail="Revision not found")
         if rev.status == "current":
-            return self.revision_out(rev)
+            return self.revision_out(rev, reveal_storage=True)
         if rev.status == "archived":
             raise HTTPException(status_code=409, detail="Archived revision cannot be activated")
         self._activate_revision_in_txn(pub, rev)
         self._commit_or_conflict(detail="Unable to activate revision")
-        return self.revision_out(rev)
+        # Activate is publication.admin-only; always return full locators to the admin actor.
+        return self.revision_out(rev, reveal_storage=True)
 
     def list_revisions(
         self,
@@ -659,7 +703,8 @@ class PublicationService:
         session_org_id: str,
     ) -> list[RevisionOut]:
         pub = self._get_org_publication(publication_id, username=username, session_role=session_role, session_org_id=session_org_id)
-        return [self.revision_out(r) for r in self.repo.list_revisions(pub.id)]
+        reveal = self._reveal_storage(pub, session_role=session_role)
+        return [self.revision_out(r, reveal_storage=reveal) for r in self.repo.list_revisions(pub.id)]
 
     def get_publication(
         self,

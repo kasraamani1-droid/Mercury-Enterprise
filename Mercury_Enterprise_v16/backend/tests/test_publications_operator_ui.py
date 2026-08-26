@@ -207,7 +207,7 @@ def test_operator_cannot_admin_archive_access_or_activate() -> None:
             "title": f"UI SB {suffix}",
             "publication_number": f"SB-UI-{suffix}",
             "revision_number": "Rev 01",
-            "activate_revision": True,
+            "activate_revision": False,
             "storage": {"kind": "none"},
         },
     )
@@ -268,7 +268,7 @@ def test_create_draft_duplicate_and_admin_activate() -> None:
             "aircraft_model_id": "model-a320",
             "ata_chapter_id": "ata-71-00",
             "revision_number": "Rev 01",
-            "activate_revision": True,
+            "activate_revision": False,
             "storage": {"kind": "external_url", "uri": "https://example.invalid/sb/ui"},
             "access_classification": "internal",
         },

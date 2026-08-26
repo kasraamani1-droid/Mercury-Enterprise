@@ -95,15 +95,26 @@ def test_revision_history_and_duplicate_prevention():
             "aircraft_model_id": "model-a320",
             "ata_chapter_id": "ata-71-00",
             "revision_number": "Rev 01",
-            "activate_revision": True,
+            "activate_revision": False,
             "storage": {"kind": "external_url", "uri": "https://example.invalid/sb/rev01"},
             "access_classification": "internal",
         },
     )
     assert created.status_code == 201, created.text
     pub_id = created.json()["id"]
-    assert created.json()["current_revision_number"] == "Rev 01"
+    assert created.json()["current_revision_number"] is None
 
+    login_as("admin")
+    activate_east_workspace()
+    revs = client.get(f"/api/v1/publications/{pub_id}/revisions").json()
+    assert len(revs) == 1
+    assert revs[0]["status"] == "draft"
+    activated_r1 = client.post(f"/api/v1/publications/{pub_id}/revisions/{revs[0]['id']}/activate")
+    assert activated_r1.status_code == 200, activated_r1.text
+    assert activated_r1.json()["status"] == "current"
+    assert client.get(f"/api/v1/publications/{pub_id}").json()["current_revision_number"] == "Rev 01"
+
+    login_as("operator")
     draft = client.post(
         f"/api/v1/publications/{pub_id}/revisions",
         json={
@@ -217,7 +228,7 @@ def test_admin_access_control_archive_and_audit():
             "title": f"Advisory {suffix}",
             "publication_number": f"AW-{suffix}",
             "revision_number": "A",
-            "activate_revision": True,
+            "activate_revision": False,
             "storage": {"kind": "none"},
         },
     )
