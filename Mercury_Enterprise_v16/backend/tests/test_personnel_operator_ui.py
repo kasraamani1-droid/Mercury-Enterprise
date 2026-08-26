@@ -171,9 +171,15 @@ def test_viewer_cannot_manage_personnel() -> None:
     assert client.get("/api/v1/personnel/employees").status_code == 200
     emp = _employee("E-1001")
     assert client.get(f"/api/v1/personnel/employees/{emp['id']}").status_code == 200
-    stamps = client.get(f"/api/v1/personnel/employees/{emp['id']}/stamps")
-    assert stamps.status_code == 200
-    assert any(row["stamp_code"] == "2468" for row in stamps.json())
+    listed = client.get(f"/api/v1/personnel/employees/{emp['id']}/stamps")
+    assert listed.status_code == 200
+    rows = listed.json()
+    assert any(row.get("has_pin") for row in rows)
+    for row in rows:
+        assert "pin" not in row
+        assert "pin_hash" not in row
+        assert row.get("stamp_code") != "2468"
+        assert "2468" not in str(row)
     assert (
         client.post(
             "/api/v1/personnel/employees",
@@ -259,9 +265,13 @@ def test_operator_create_employee_qualification_and_stamp() -> None:
         json={"stamp_code": f"ST-{suffix}", "label": "UI stamp"},
     )
     assert stamp.status_code == 201, stamp.text
+    assert "pin" not in stamp.json()
+    assert "pin_hash" not in stamp.json()
+    assert stamp.json().get("has_pin") is True
     listed = client.get(f"/api/v1/personnel/employees/{emp_id}/stamps")
     assert listed.status_code == 200
-    assert any(row["stamp_code"] == f"ST-{suffix}" for row in listed.json())
+    assert any(row["label"] == "UI stamp" and row.get("has_pin") for row in listed.json())
+    assert all("2468" not in str(row.get("stamp_code") or "") for row in listed.json())
     again = client.post(
         f"/api/v1/personnel/employees/{emp_id}/stamps",
         json={"stamp_code": f"ST2-{suffix}", "label": "Second profile"},

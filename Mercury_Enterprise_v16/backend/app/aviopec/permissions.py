@@ -1,9 +1,13 @@
-"""AVIOPEC permission catalog — derived from findings.constants.
+"""AVIOPEC permission names — compatibility aliases of findings.constants.
 
-Session roles remain Administrator / Operator / Reviewer / Viewer.
-Job titles are not authorization. Domain services must call require_permission.
-This module is a compatibility view of the canonical ALL_OPS_PERMISSIONS set.
-Do not add permission names here without adding them to findings.constants.
+The authoritative catalog for AvipecAuthZ decisions is
+``findings.constants.ALL_OPS_PERMISSIONS`` (plus ROLE_PERMISSIONS /
+SESSION_ROLE_OPS_PERMS / CERTIFYING_PERMISSIONS in that module).
+
+This file only aliases those identifiers for overlay routers. Do not add
+permission names here without adding them to findings.constants. Mercury
+session-role grants (GRANTS_BY_ROLE) remain a separate platform RBAC matrix
+and must not be treated as a second AVIOPEC catalog.
 """
 
 from __future__ import annotations

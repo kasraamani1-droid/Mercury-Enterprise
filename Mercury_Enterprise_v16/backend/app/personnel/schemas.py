@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EmployeeCreate(BaseModel):
@@ -86,15 +86,39 @@ class AuthorizationOut(BaseModel):
 
 
 class StampCreate(BaseModel):
-    stamp_code: str = Field(min_length=1, max_length=80)
+    """Create a stamp. PIN is accepted here; pin_hash cannot be set by clients."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stamp_code: str = Field(default="", max_length=80)
+    pin: str | None = Field(default=None, max_length=80)
     label: str = ""
     status: str = "active"
 
+    @model_validator(mode="after")
+    def require_pin_material(self) -> "StampCreate":
+        pin = (self.pin or "").strip()
+        code = (self.stamp_code or "").strip()
+        if not pin and not code:
+            raise ValueError("PIN is required")
+        return self
+
+
+class StampPinChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pin: str = Field(min_length=4, max_length=80)
+
 
 class StampOut(BaseModel):
+    """Public stamp identity. Never includes PIN or pin_hash."""
+
+    model_config = ConfigDict(extra="ignore")
+
     id: str
     employee_id: str
-    stamp_code: str
+    stamp_code: str = ""
     label: str
     status: str
     created_at: datetime
+    has_pin: bool = False

@@ -702,6 +702,8 @@ export function bindMaintenanceOpsPanel(active, { onRefresh } = {}) {
         toast(mutationErrorMessage(result));
         return;
       }
+      const cred = event.target.querySelector('[name="credential"]');
+      if (cred) cred.value = "";
       toast("Action recorded");
       await onRefresh?.({ jobCardId: record.id, workOrderId: record.work_order_id, aircraftId: record.aircraft_id });
     });

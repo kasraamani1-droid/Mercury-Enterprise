@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -19,6 +18,7 @@ from ..org.workspace import require_requested_org
 from ..personnel.repository import PersonnelRepository
 from ..publications.repository import PublicationRepository
 from ..security.operators import operator_store
+from ..security.stamp_pin import verify_employee_stamps
 from .models import (
     AiDocumentIndexStub,
     AiEmbeddingStub,
@@ -872,9 +872,11 @@ class MaintenanceService:
             credential = (payload.credential or "").strip()
             if not credential:
                 raise HTTPException(status_code=400, detail="PIN credential required")
-            stamps = [s for s in self.personnel.list_stamps(employee_id) if s.status == "active"]
-            if not any(hmac.compare_digest(str(s.stamp_code), credential) for s in stamps):
+            stamps = list(self.personnel.list_stamps(employee_id))
+            if not verify_employee_stamps(stamps, credential):
                 raise HTTPException(status_code=401, detail="Invalid PIN credential")
+            self.personnel.flush()
+            credential = ""
         elif payload.method in {"pki", "smart_card", "biometric_ready"}:
             raise HTTPException(
                 status_code=400,

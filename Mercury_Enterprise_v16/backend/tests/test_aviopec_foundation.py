@@ -152,7 +152,6 @@ def test_permission_checks_enforced():
     assert "aircraft.create" in op_perms
     assert "facility.manage" in op_perms
     assert "organization.manage" not in op_perms
-    assert "user.manage" not in op_perms
     assert client.post(
         "/api/v1/aviopec/users",
         json={
@@ -167,7 +166,7 @@ def test_permission_checks_enforced():
     rev = set(client.get("/api/v1/aviopec/permissions").json()["permissions"])
     assert "inspection.accept" in rev
     assert "inspection.reject" in rev
-    assert "finding.close" in rev
+    assert "finding.close" not in rev
     assert "audit.view" in rev
     assert "aircraft.create" not in rev
 

@@ -538,6 +538,12 @@ def ensure_schema() -> None:
             if "facility_id" not in auth_columns:
                 connection.execute(text("ALTER TABLE personnel_authorizations ADD COLUMN facility_id VARCHAR(80)"))
 
+        stamp_columns = {
+            row[1] for row in connection.execute(text("PRAGMA table_info(digital_stamp_profiles)")).fetchall()
+        }
+        if stamp_columns and "pin_hash" not in stamp_columns:
+            connection.execute(text("ALTER TABLE digital_stamp_profiles ADD COLUMN pin_hash TEXT NOT NULL DEFAULT ''"))
+
         oem_columns = {
             row[1] for row in connection.execute(text("PRAGMA table_info(oem_manufacturers)")).fetchall()
         }

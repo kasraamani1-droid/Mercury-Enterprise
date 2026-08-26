@@ -19,6 +19,7 @@ from .schemas import (
     QualificationOut,
     StampCreate,
     StampOut,
+    StampPinChange,
 )
 from .service import PersonnelService
 
@@ -288,7 +289,36 @@ def create_stamp(
         action="personnel.stamp.create",
         target_type="digital_stamp_profile",
         target_id=out.id,
-        details=f"employee_id={employee_id};stamp_code={out.stamp_code}",
+        details=f"employee_id={employee_id};has_pin={out.has_pin}",
+        organization_id=employee.organization_id if employee else None,
+    )
+    return out
+
+
+@router.patch("/employees/{employee_id}/stamps/{stamp_id}/pin", response_model=StampOut)
+def change_stamp_pin(
+    employee_id: str,
+    stamp_id: str,
+    payload: StampPinChange,
+    db: Session = Depends(get_db),
+    session: dict[str, datetime | str] = Depends(require_personnel_manage),
+) -> StampOut:
+    out = _svc(db).change_stamp_pin(
+        employee_id,
+        stamp_id,
+        payload,
+        username=str(session["operator"]),
+        session_role=str(session["role"]),
+        session_org_id=str(session["organization_id"]),
+    )
+    employee = _svc(db).repo.get_employee(employee_id)
+    _audit(
+        db,
+        session,
+        action="personnel.stamp.pin_changed",
+        target_type="digital_stamp_profile",
+        target_id=out.id,
+        details=f"employee_id={employee_id};action=PIN_CHANGED",
         organization_id=employee.organization_id if employee else None,
     )
     return out

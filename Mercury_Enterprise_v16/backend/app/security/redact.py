@@ -16,6 +16,9 @@ _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)(postgres_password|database_url)\s*[=:]\s*([^\s&\"']+)"),
     re.compile(r"(?i)(otp|totp|totp_secret|mfa_code|verification_code|recovery_code|totp_cipher)\s*[=:]\s*([^\s&\"']+)"),
     re.compile(r"(?i)(secret)\s*[=:]\s*([A-Z2-7]{16,})"),
+    re.compile(r"(?i)(pin_hash|stamp_pin|digital_stamp_pin|stamp_code_pin)\s*[=:]\s*([^\s&\"']+)"),
+    re.compile(r"(?i)(?<![a-z])(pin)\s*[=:]\s*([^\s&\"']+)"),
+    re.compile(r"(?i)(credential)\s*[=:]\s*([^\s&\"']+)"),
 )
 
 
@@ -52,4 +55,10 @@ def is_sensitive_key(name: str | None) -> bool:
         "verification_code",
         "recovery_code",
         "otpauth_uri",
+        "pin",
+        "pin_hash",
+        "stamp_pin",
+        "digital_stamp_pin",
+        "stamp_code_pin",
+        "credential",
     }

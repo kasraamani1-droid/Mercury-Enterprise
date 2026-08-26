@@ -145,13 +145,13 @@ export function renderEmployeeWorkspace(session, record, bundle) {
       ${
         stamps.length
           ? table(
-              ["Code", "Label", "Status"],
+              ["Label", "Status", "PIN"],
               stamps
                 .map(
                   (item) => `<tr>
-                    <td class="mx-mono">${esc(item.stamp_code || "—")}</td>
-                    <td>${esc(item.label || "—")}</td>
+                    <td>${esc(item.label || item.stamp_code || "Stamp")}</td>
                     <td><span class="mx-chip">${esc(item.status || "—")}</span></td>
+                    <td>${item.has_pin ? "configured" : "—"}</td>
                   </tr>`
                 )
                 .join("")
@@ -181,7 +181,8 @@ export function renderEmployeeWorkspace(session, record, bundle) {
             <form id="wePersStampForm" class="mx-card" style="padding:12px">
               <strong>Add stamp profile</strong>
               <input type="hidden" name="employee_id" value="${esc(String(row.id || session.id))}" />
-              <label class="mx-field">Stamp code<input class="mx-input" name="stamp_code" required maxlength="80" /></label>
+              <label class="mx-field">Public stamp code<input class="mx-input" name="stamp_code" maxlength="80" autocomplete="off" /></label>
+              <label class="mx-field">PIN<input class="mx-input" name="pin" type="password" required minlength="4" maxlength="80" autocomplete="new-password" /></label>
               <label class="mx-field">Label<input class="mx-input" name="label" maxlength="200" /></label>
               <button class="mx-btn" type="submit">Create stamp</button>
             </form>
@@ -252,9 +253,11 @@ export function bindPersonnelOpsPanel(active, { onRefresh } = {}) {
     const values = formValues(event.target);
     const result = await runLocked(`stamp:${values.employee_id}`, () =>
       softMutate(`/personnel/employees/${encodeURIComponent(values.employee_id)}/stamps`, {
-        body: { stamp_code: values.stamp_code, label: values.label || "" },
+        body: { stamp_code: values.stamp_code || "", pin: values.pin, label: values.label || "" },
       })
     );
+    const pinInput = event.target.querySelector('input[name="pin"]');
+    if (pinInput) pinInput.value = "";
     if (!result) return;
     if (!result.ok) return fail(result);
     toast("Stamp profile created");

@@ -102,6 +102,9 @@ class PersonnelRepository:
         )
         return list(self.db.scalars(stmt).all())
 
+    def get_stamp(self, stamp_id: str) -> DigitalStampProfile | None:
+        return self.db.get(DigitalStampProfile, stamp_id)
+
     def add_stamp(self, row: DigitalStampProfile) -> DigitalStampProfile:
         self.db.add(row)
         return row

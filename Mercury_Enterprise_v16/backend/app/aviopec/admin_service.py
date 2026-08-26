@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..findings.constants import ROLE_PERMISSIONS
+from ..findings.constants import ROLE_PERMISSIONS, permission_category
 from ..findings.events import EventRecorder
 from ..findings.models import AviopecInspectionPolicy, AviopecNumberingRule
 from ..findings.numbering import NumberingService, _truthy
@@ -75,29 +75,11 @@ ROLE_SESSION = {
     "planner": "Operator",
     "readonly": "Viewer",
 }
-PERMISSION_GROUPS = {
-    "Aircraft": ("aircraft.create", "aircraft.view", "aircraft.edit"),
-    "Findings": (
-        "finding.create",
-        "finding.view",
-        "finding.read",
-        "finding.edit",
-        "finding.assign",
-        "finding.close",
-        "finding.reopen",
-    ),
-    "Work": ("work.create", "work.edit", "work.perform", "work.complete", "work.sign", "reference.add", "attachment.add"),
-    "Inspection": ("inspection.view", "inspection.read", "inspection.accept", "inspection.reject"),
-    "Technical Records": ("technical_record.view", "technical_record.export", "technical_record.amend"),
-    "Administration": (
-        "organization.manage",
-        "facility.manage",
-        "user.manage",
-        "user.create",
-        "authorization.grant",
-    ),
-    "Audit": ("audit.view", "timeline.view"),
-}
+def _permission_groups(perms: frozenset[str] | set[str]) -> dict[str, list[str]]:
+    grouped: dict[str, list[str]] = {}
+    for perm in sorted(perms):
+        grouped.setdefault(permission_category(perm), []).append(perm)
+    return grouped
 
 ADMIN_AUDIT_TYPES = frozenset(
     {
@@ -363,11 +345,7 @@ class AviopecAdminService:
     def role_catalog(self) -> list[RoleCatalogOut]:
         catalog: list[RoleCatalogOut] = []
         for role, perms in ROLE_PERMISSIONS.items():
-            grouped: dict[str, list[str]] = {}
-            for group, names in PERMISSION_GROUPS.items():
-                hits = [n for n in names if n in perms]
-                if hits:
-                    grouped[group] = hits
+            grouped = _permission_groups(perms)
             catalog.append(
                 RoleCatalogOut(
                     role=role,

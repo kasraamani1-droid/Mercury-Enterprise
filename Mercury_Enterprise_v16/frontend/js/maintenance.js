@@ -369,6 +369,7 @@ export function initializeMaintenance() {
         });
       }
       await refreshMaintenanceWorkspace();
+      if (el("mroCredential")) el("mroCredential").value = "";
       toast("Job card updated");
     } catch (error) {
       toast(error.message || "Action failed");
@@ -399,6 +400,7 @@ export function initializeMaintenance() {
                 : "Independent inspection complete",
       });
       await refreshMaintenanceWorkspace();
+      if (el("mroCredential")) el("mroCredential").value = "";
       toast("Inspection recorded");
     } catch (error) {
       toast(error.message || "Inspection failed");
@@ -419,6 +421,7 @@ export function initializeMaintenance() {
         notes: "ACA release from UI",
       });
       await refreshMaintenanceWorkspace();
+      if (el("mroCredential")) el("mroCredential").value = "";
       toast("Aircraft / job card released");
     } catch (error) {
       toast(error.message || "Release failed");

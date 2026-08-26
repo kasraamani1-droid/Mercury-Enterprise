@@ -19,6 +19,7 @@ from ..org.service import OrganizationService
 from .authz import AviopecAuthz
 from .constants import (
     AI_DISCLAIMER,
+    catalog_permissions_from_granted,
     EVENT_AIRCRAFT_STATUS_CHANGED,
     EVENT_ATTACHMENT_ADDED,
     EVENT_CORRECTIVE_ACTION_ADDED,
@@ -599,7 +600,7 @@ class FindingsService:
     def me(self, session: dict[str, Any]) -> ProfileOut:
         org_id = self._org_id(session)
         profile = self._profile(session)
-        perms = sorted(self.authz.granted(session))
+        perms = catalog_permissions_from_granted(self.authz.granted(session))
         if profile is None:
             return ProfileOut(
                 username=str(session.get("operator") or ""),

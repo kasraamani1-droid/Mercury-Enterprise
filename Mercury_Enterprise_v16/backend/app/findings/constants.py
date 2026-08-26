@@ -337,6 +337,36 @@ SESSION_ROLE_OPS_PERMS: dict[str, frozenset[str]] = {
     "Viewer": READONLY_PERMS,
 }
 
+_PERMISSION_CATEGORY_BY_PREFIX: dict[str, str] = {
+    "aircraft": "Aircraft",
+    "finding": "Findings",
+    "work": "Work",
+    "reference": "Work",
+    "attachment": "Work",
+    "inspection": "Inspection",
+    "technical_record": "Technical Records",
+    "organization": "Administration",
+    "facility": "Administration",
+    "user": "Administration",
+    "authorization": "Administration",
+    "audit": "Audit",
+    "timeline": "Audit",
+    "oem": "OEM",
+    "technical_reference": "Technical References",
+}
+
+
+def permission_category(permission: str) -> str:
+    """Domain/category for a canonical AVIOPEC permission identifier."""
+    prefix = str(permission or "").split(".", 1)[0]
+    return _PERMISSION_CATEGORY_BY_PREFIX.get(prefix, "Other")
+
+
+def catalog_permissions_from_granted(granted: set[str] | frozenset[str]) -> list[str]:
+    """Intersect an AviopecAuthz grant set with the canonical catalog."""
+    names = set(granted or ())
+    return sorted(perm for perm in ALL_OPS_PERMISSIONS if perm in names)
+
 EVENT_ORGANIZATION_CREATED = "ORGANIZATION_CREATED"
 EVENT_ORGANIZATION_UPDATED = "ORGANIZATION_UPDATED"
 EVENT_FACILITY_CREATED = "FACILITY_CREATED"

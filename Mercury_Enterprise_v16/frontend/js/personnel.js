@@ -137,7 +137,7 @@ export async function refreshPersonnelWorkspace() {
       .flatMap((item) =>
         item.stamps.map(
           (stamp) =>
-            `<div class="contact-row"><b>${esc(stamp.stamp_code)}</b><span>${esc(item.row.full_name)} · ${esc(stamp.label || "")}</span><em>${esc(stamp.status)}</em>
+            `<div class="contact-row"><b>${esc(stamp.label || "Stamp")}</b><span>${esc(item.row.full_name)} · ${stamp.has_pin ? "PIN configured" : ""}</span><em>${esc(stamp.status)}</em>
               <div><button type="button" class="ghost small" data-we-open="employee:${esc(item.row.id)}">Employee</button></div></div>`
         )
       )

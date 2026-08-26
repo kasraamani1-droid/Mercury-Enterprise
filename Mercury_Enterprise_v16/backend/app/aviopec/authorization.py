@@ -33,9 +33,17 @@ def has_permission(db: Session, session: dict[str, Any], permission: str) -> boo
 
 
 def effective_aviopec_permissions(db: Session, session: dict[str, Any]) -> list[str]:
-    """AVIOPEC permission names granted to this session (sorted)."""
-    granted = [perm for perm in sorted(P.ALL) if has_permission(db, session, perm)]
-    return granted
+    """AVIOPEC permission names granted to this session (sorted).
+
+    Derived from AviopecAuthz — the same engine that enforces findings/admin
+    authorization — intersected with the canonical ALL_OPS_PERMISSIONS catalog.
+    Mercury session ``*`` is not used here, so Administrator cannot appear to
+    hold certifying permissions.
+    """
+    from ..findings.authz import AviopecAuthz
+    from ..findings.constants import catalog_permissions_from_granted
+
+    return catalog_permissions_from_granted(AviopecAuthz(db).granted(session))
 
 
 def resolve_tenant_org_id(

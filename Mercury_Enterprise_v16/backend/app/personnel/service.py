@@ -9,6 +9,13 @@ from sqlalchemy.orm import Session
 from ..aviopec.eligibility import PersonnelEligibility
 from ..org.service import OrganizationService
 from ..org.workspace import require_requested_org
+from ..security.stamp_pin import (
+    hash_stamp_pin,
+    public_stamp_code,
+    upgrade_plaintext_stamp,
+    validate_stamp_pin,
+    verify_employee_stamps,
+)
 from .models import (
     DigitalStampProfile,
     PersonnelAuthorization,
@@ -26,6 +33,7 @@ from .schemas import (
     QualificationOut,
     StampCreate,
     StampOut,
+    StampPinChange,
 )
 
 QUALIFICATION_TYPES = frozenset({"ame_license", "rating", "type_rating", "aca", "training", "other"})
@@ -115,13 +123,22 @@ class PersonnelService:
                 DigitalStampProfile(
                     id="pers-stamp-001",
                     employee_id=employee.id,
-                    stamp_code="2468",
+                    stamp_code="",
+                    pin_hash=hash_stamp_pin("2468"),
                     label="Demo AME PIN stamp",
                     status="active",
                     created_at=now,
                 )
             )
             pending = True
+        else:
+            existing = next(
+                (s for s in self.repo.list_stamps(employee.id) if s.id == "pers-stamp-001"),
+                None,
+            )
+            if existing is not None and not (existing.pin_hash or "").strip():
+                if upgrade_plaintext_stamp(existing, str(existing.stamp_code or "")):
+                    pending = True
 
         reviewer = self.repo.get_employee("pers-rev-east-001") or self.repo.get_by_org_number(org_id, "E-2001")
         if reviewer is None:
@@ -339,13 +356,15 @@ class PersonnelService:
 
     @staticmethod
     def stamp_out(row: DigitalStampProfile) -> StampOut:
+        hashed = bool((row.pin_hash or "").strip())
         return StampOut(
             id=row.id,
             employee_id=row.employee_id,
-            stamp_code=row.stamp_code,
+            stamp_code=public_stamp_code(row),
             label=row.label or "",
             status=row.status,
             created_at=row.created_at,
+            has_pin=hashed or bool(str(row.stamp_code or "").strip()),
         )
 
     def list_employees(
@@ -551,17 +570,64 @@ class PersonnelService:
         employee = self._get_org_employee(
             employee_id, username=username, session_role=session_role, session_org_id=session_org_id
         )
+        pin_raw = (payload.pin or "").strip()
+        public_code = (payload.stamp_code or "").strip()
+        try:
+            if pin_raw:
+                pin = validate_stamp_pin(pin_raw)
+                stored_code = public_code
+            else:
+                pin = validate_stamp_pin(public_code)
+                stored_code = ""
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid PIN")
         row = DigitalStampProfile(
             employee_id=employee.id,
-            stamp_code=payload.stamp_code.strip(),
+            stamp_code=stored_code,
+            pin_hash=hash_stamp_pin(pin),
             label=(payload.label or "").strip(),
             status=(payload.status or "active").strip().lower() or "active",
             created_at=_utcnow(),
         )
+        pin = ""
+        pin_raw = ""
         self.repo.add_stamp(row)
         self._commit_or_conflict(detail="Stamp conflict")
         self.repo.refresh(row)
         return self.stamp_out(row)
+
+    def change_stamp_pin(
+        self,
+        employee_id: str,
+        stamp_id: str,
+        payload: StampPinChange,
+        *,
+        username: str,
+        session_role: str,
+        session_org_id: str,
+    ) -> StampOut:
+        employee = self._get_org_employee(
+            employee_id, username=username, session_role=session_role, session_org_id=session_org_id
+        )
+        row = self.repo.get_stamp(stamp_id)
+        if row is None or row.employee_id != employee.id:
+            raise HTTPException(status_code=404, detail="Stamp not found")
+        try:
+            pin = validate_stamp_pin(payload.pin)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid PIN")
+        row.pin_hash = hash_stamp_pin(pin)
+        pin = ""
+        self._commit_or_conflict(detail="Stamp PIN update conflict")
+        self.repo.refresh(row)
+        return self.stamp_out(row)
+
+    def verify_employee_pin(self, employee_id: str, pin: str) -> bool:
+        rows = self.repo.list_stamps(employee_id)
+        matched = verify_employee_stamps(rows, pin)
+        if matched:
+            self.repo.flush()
+        return matched
 
     def list_stamps(
         self, employee_id: str, *, username: str, session_role: str, session_org_id: str

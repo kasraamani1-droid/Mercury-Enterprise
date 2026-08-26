@@ -91,13 +91,14 @@ class PersonnelAuthorization(Base):
 
 
 class DigitalStampProfile(Base):
-    """Immutable digital stamp identity — rotate by inserting a new row."""
+    """Digital stamp identity. PIN is stored only as pin_hash (Argon2id)."""
 
     __tablename__ = "digital_stamp_profiles"
 
     id: Mapped[str] = mapped_column(String(80), primary_key=True, default=uid)
     employee_id: Mapped[str] = mapped_column(ForeignKey("personnel_employees.id"), index=True)
-    stamp_code: Mapped[str] = mapped_column(String(80), index=True)
+    stamp_code: Mapped[str] = mapped_column(String(80), default="", index=True)
+    pin_hash: Mapped[str] = mapped_column(Text, default="")
     label: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -105,3 +106,10 @@ class DigitalStampProfile(Base):
     employee: Mapped[PersonnelEmployee] = relationship(back_populates="stamps")
 
     __table_args__ = (Index("ix_digital_stamp_profiles_employee_status", "employee_id", "status"),)
+
+    def __repr__(self) -> str:
+        has_pin = bool((self.pin_hash or "").strip())
+        return (
+            f"<DigitalStampProfile id={self.id!r} employee_id={self.employee_id!r} "
+            f"status={self.status!r} has_pin={has_pin}>"
+        )
