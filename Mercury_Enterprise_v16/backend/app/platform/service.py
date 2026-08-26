@@ -556,9 +556,21 @@ class PlatformService:
 
     def create_facility(self, payload: FacilityCreate, actor: ActorContext) -> FacilityOut:
         org_id = self.resolve_org_id(actor, payload.organization_id)
+        mapped_site: str | None = None
+        raw_site = str(payload.site_id or "").strip() or None
+        if raw_site:
+            # CP7: platform_facilities.site_id must resolve to an org-owned org_sites row.
+            from ..aviopec.facility_scope import resolve_org_site_id
+
+            mapped_site = resolve_org_site_id(self.db, org_id, raw_site)
+            if mapped_site is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="site_id must be an org_sites id owned by this organization",
+                )
         row = PlatformFacility(
             organization_id=org_id,
-            site_id=payload.site_id,
+            site_id=mapped_site,
             code=payload.code.strip().upper(),
             name=payload.name.strip(),
             facility_type=payload.facility_type,
@@ -691,8 +703,7 @@ class PlatformService:
     def permission_matrix(self, actor: ActorContext) -> PermissionMatrixOut:
         self.resolve_org_id(actor)
         roles = {role.value: sorted(perms) for role, perms in PERMISSIONS_BY_ROLE.items()}
-        # Expand Administrator wildcard for documentation clarity
-        roles[Role.ADMINISTRATOR.value] = ["*"]
+        # CP7: Administrator is an explicit least-privilege set (never "*").
         return PermissionMatrixOut(roles=roles, templates=self.list_role_templates())
 
     # ------------------------------------------------------------------

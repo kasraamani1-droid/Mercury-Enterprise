@@ -194,8 +194,9 @@ ALL_OPS_PERMISSIONS = frozenset(
     }
 )
 
-# Aviation certifying / controlled-record permissions are never implied by Administrator / * .
+# Aviation certifying / controlled-record permissions are never implied by Administrator.
 # authorization.grant issues certifying stamps; it is not implied by user.manage or Administrator.
+# Checkpoint 7 removes Mercury Administrator "*" — ADMIN_OPS_PERMISSIONS is the Admin AVIOPEC set.
 CERTIFYING_PERMISSIONS = frozenset(
     {
         PERM_WORK_SIGN,

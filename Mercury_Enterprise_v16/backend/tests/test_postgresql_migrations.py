@@ -19,7 +19,7 @@ from alembic.script import ScriptDirectory
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 VERSIONS_DIR = BACKEND_ROOT / "alembic" / "versions"
-EXPECTED_HEAD = "20260825_0030"
+EXPECTED_HEAD = "20260826_0032"
 REVISION_FILE_RE = re.compile(r"^202\d{5}_\d{4}_.+\.py$")
 
 
@@ -127,6 +127,10 @@ def test_clean_install_upgrade_to_head(tmp_path: Path) -> None:
             "invited_by",
             "approved_by",
         } <= membership_cols
+        stamp_cols = {c["name"] for c in insp.get_columns("digital_stamp_profiles")}
+        assert "pin_hash" in stamp_cols
+        fac_indexes = {ix["name"] for ix in insp.get_indexes("platform_facilities")}
+        assert "uq_plat_fac_org_site_mapped" in fac_indexes
     finally:
         engine.dispose()
 
@@ -153,7 +157,7 @@ def test_rollback_one_revision_then_reupgrade(tmp_path: Path) -> None:
     assert downgraded.returncode == 0, downgraded.stdout + "\n" + downgraded.stderr
     after_down = _run_alembic("current", database_url=url)
     assert after_down.returncode == 0, after_down.stderr
-    assert "20260824_0029" in after_down.stdout
+    assert "20260825_0031" in after_down.stdout
     assert EXPECTED_HEAD not in after_down.stdout
 
     reupgraded = _run_alembic("upgrade", "head", database_url=url)

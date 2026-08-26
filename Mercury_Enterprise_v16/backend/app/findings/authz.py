@@ -2,7 +2,8 @@
 
 Administrator is an administrative role. It never implies aviation
 certifying permissions (work.sign, inspection.accept/reject,
-authorization.grant). Mercury session ``*`` is mapped to ADMIN_OPS_PERMISSIONS only.
+authorization.grant, certification.sign/release). Mercury session wildcards
+are rejected; Administrator maps to ADMIN_OPS_PERMISSIONS only.
 """
 
 from __future__ import annotations
@@ -76,6 +77,7 @@ class AviopecAuthz:
             role_key = (profile.aviopec_role or "").lower()
             overlay = set(ROLE_PERMISSIONS.get(role_key, set()))
             granted = granted & overlay if overlay else overlay
+        granted.discard("*")
         return _expand(granted)
 
     def allows(self, session: dict[str, Any], permission: str) -> bool:
@@ -93,14 +95,11 @@ class AviopecAuthz:
             role=str(session.get("role") or ""),
             organization_id=str(session.get("organization_id") or ""),
         )
+        # CP7: strip wildcards; never treat "*" as universal AVIOPEC access.
         named = {item for item in extras if item != "*"}
         expanded_named = _expand(named) - _expand(CERTIFYING_PERMISSIONS)
         if any(candidate in expanded_named for candidate in candidates):
             return True
-        certifying = any(candidate in CERTIFYING_PERMISSIONS for candidate in (*candidates, permission))
-        if "*" in extras and not certifying:
-            admin_ops = _expand(ADMIN_OPS_PERMISSIONS)
-            return any(candidate in admin_ops for candidate in candidates)
         if profile is not None and str(session.get("role") or "") != "Administrator":
             role_key = (profile.aviopec_role or "").lower()
             overlay = _expand(set(ROLE_PERMISSIONS.get(role_key, set())))

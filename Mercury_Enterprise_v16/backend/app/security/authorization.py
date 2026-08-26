@@ -27,8 +27,46 @@ AVIATION_PERSONAS = (
     "administrator",
 )
 
+# Aviation / controlled-record permissions never implied by Administrator.
+# Includes Mercury-legacy names beyond AVIOPEC CERTIFYING_PERMISSIONS.
+MERCURY_CERTIFYING_EXCLUSIONS: frozenset[str] = frozenset(
+    {
+        "certification.sign",
+        "certification.release",
+        "work.sign",
+        "inspection.accept",
+        "inspection.reject",
+        "technical_record.amend",
+        "authorization.grant",
+        "signature.create",
+        "inspector.approve",
+        "maintenance.certify",
+    }
+)
+
+# Platform-admin extras that were previously only reachable via Administrator "*".
+ADMINISTRATOR_EXTRA_PERMISSIONS: frozenset[str] = frozenset(
+    {
+        "admin.system",
+        "organization.manage",
+        "user.manage",
+        "user.create",
+        "facility.manage",
+        "publication.admin",
+        "approval.review",
+        "audit.read",
+        "store.manage",
+        "finding.close",
+        "finding.reopen",
+        "aircraft.view",
+        "aircraft.create",
+        "aircraft.edit",
+    }
+)
+
 PERMISSIONS_BY_ROLE: dict[Role, set[str]] = {
-    Role.ADMINISTRATOR: {"*"},
+    # Populated by _apply_administrator_least_privilege() after AVIOPEC grants merge.
+    Role.ADMINISTRATOR: set(),
     Role.OPERATOR: {
         "incident.create",
         "incident.update",
@@ -363,7 +401,8 @@ PERSONA_PERMISSIONS: dict[str, set[str]] = {
         "certification.sign",
         "logistics.read",
     },
-    "administrator": {"*"},
+    # Populated with Administrator least-privilege set (never "*").
+    "administrator": set(),
 }
 
 
@@ -380,8 +419,7 @@ def parse_role(value: str | None) -> Role:
 def has_permissions(role_value: str | None, required: tuple[str, ...]) -> bool:
     role = parse_role(role_value)
     granted = PERMISSIONS_BY_ROLE.get(role, set())
-    if "*" in granted:
-        return True
+    # CP7: "*" is not a permission and never short-circuits authorization.
     return all(permission in granted for permission in required)
 
 
@@ -403,4 +441,27 @@ def _merge_aviopec_grants() -> None:
     PERMISSIONS_BY_ROLE[Role.VIEWER].update(GRANTS_BY_ROLE["Viewer"])
 
 
+def _apply_administrator_least_privilege() -> None:
+    """Replace Administrator wildcard with an explicit non-certifying permission set.
+
+    Cross-org platform administration uses admin.system (and related named
+    permissions) on explicit privileged paths — never wildcard matching.
+    Certifying authority requires personnel authorization + signer eligibility
+    (CP2/CP3), not Administrator status.
+    """
+    from ..findings.constants import ADMIN_OPS_PERMISSIONS, CERTIFYING_PERMISSIONS
+
+    granted: set[str] = set()
+    for role in (Role.OPERATOR, Role.REVIEWER, Role.VIEWER):
+        granted |= set(PERMISSIONS_BY_ROLE[role])
+    granted |= set(ADMIN_OPS_PERMISSIONS)
+    granted |= set(ADMINISTRATOR_EXTRA_PERMISSIONS)
+    granted -= set(CERTIFYING_PERMISSIONS)
+    granted -= set(MERCURY_CERTIFYING_EXCLUSIONS)
+    granted.discard("*")
+    PERMISSIONS_BY_ROLE[Role.ADMINISTRATOR] = granted
+    PERSONA_PERMISSIONS["administrator"] = set(granted)
+
+
 _merge_aviopec_grants()
+_apply_administrator_least_privilege()

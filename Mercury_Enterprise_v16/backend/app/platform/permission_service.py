@@ -7,7 +7,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..security.authorization import has_permissions
+from ..security.authorization import PERMISSIONS_BY_ROLE, Role, has_permissions, parse_role
 from .models import PlatformCustomRole, PlatformTemporaryAccess
 
 
@@ -17,6 +17,13 @@ class PermissionService:
     Domains must not invent module-specific RBAC engines. They call this service
     (or has_permissions for simple session-role checks). Temporary access and
     custom role grants are merged here when present.
+
+    Checkpoint 7: Administrator never receives a \"*\" wildcard. Wildcards in
+    temporary/custom overlays are stripped and never grant universal access.
+    Session-role permissions for non-admin users continue to be evaluated via
+    ``has_permissions`` / ``allows``; ``effective_permissions`` only expands the
+    explicit Administrator set plus temp/custom overlays (preserving CP6
+    AviopecAuthz overlay semantics).
     """
 
     def __init__(self, db: Session) -> None:
@@ -28,13 +35,19 @@ class PermissionService:
     def effective_permissions(
         self, *, username: str, role: str, organization_id: str
     ) -> set[str]:
-        """Union of session-role permissions, active temporary grants, and assigned custom roles."""
+        """Administrator least-privilege set, plus active temporary/custom overlays.
+
+        Non-admin session-role grants are NOT duplicated here — callers use
+        ``has_permissions`` / ``allows`` for the session matrix. Returning the
+        full Operator/Reviewer matrix from this method would bypass AVIOPEC
+        profile overlays in AviopecAuthz.
+        """
         granted: set[str] = set()
-        # Session role — Administrator short-circuits via has_permissions("*")
-        if has_permissions(role, ("*",)):
-            return {"*"}
-        # Collect by probing known permission prefixes from role matrix is expensive;
-        # temporary + custom roles are additive overlays for non-admin users.
+        role_obj = parse_role(role)
+        if role_obj == Role.ADMINISTRATOR:
+            granted = set(PERMISSIONS_BY_ROLE.get(Role.ADMINISTRATOR, set()))
+        granted.discard("*")
+
         now = datetime.utcnow()
         temps = self.db.scalars(
             select(PlatformTemporaryAccess).where(
@@ -48,10 +61,6 @@ class PermissionService:
         for row in temps:
             granted.update(p.strip() for p in (row.permissions or "").split(",") if p.strip())
 
-        # Custom roles currently selected by code match on username via details is not enough —
-        # use active custom roles that were created for org as templates available for grant;
-        # assignment is via temporary access or future role_assignment table.
-        # Include any custom role whose code is present in a temp grant of form "role:<code>"
         role_codes = {p[5:] for p in granted if p.startswith("role:")}
         if role_codes:
             customs = self.db.scalars(
@@ -65,6 +74,7 @@ class PermissionService:
             for custom in customs:
                 granted.update(p.strip() for p in (custom.permissions or "").split(",") if p.strip())
 
+        granted.discard("*")
         return granted
 
     def allows(
@@ -80,6 +90,5 @@ class PermissionService:
         extras = self.effective_permissions(
             username=username, role=role, organization_id=organization_id
         )
-        if "*" in extras:
-            return True
+        # CP7: never honor wildcard as universal access.
         return all(perm in extras for perm in required)
