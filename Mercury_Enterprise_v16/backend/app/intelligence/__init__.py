@@ -1,0 +1,41 @@
+"""AVIOPEC intelligence / AI data-access boundary (CP8F) — no product routes registered."""
+
+from .boundary import (
+    AVIOPEC_EXTERNAL_MODEL_PROVIDERS_IMPLEMENTED,
+    AVIOPEC_INTELLIGENCE_PROBE_PREFIXES,
+    AVIOPEC_LLM_INTELLIGENCE_IMPLEMENTED,
+    AVIOPEC_RAG_IMPLEMENTED,
+    FORBIDDEN_PROMPT_CONTEXT_KEYS,
+    INTELLIGENCE_DATA_DOMAINS,
+    MAINTENANCE_AI_STUB_API_PREFIX,
+    MERCURY_THREAT_ENGINE_MODULE,
+    OPS_AI_ASSIST_API,
+    assert_aviopec_llm_unavailable,
+    assert_background_intelligence_scope,
+    assert_domains_explicitly_granted,
+    assert_prompt_context_safe,
+    assert_rag_unavailable,
+    is_maintenance_ai_stub_api,
+    is_ops_ai_assist_api,
+    resolve_intelligence_tenant_scope,
+)
+
+__all__ = [
+    "AVIOPEC_EXTERNAL_MODEL_PROVIDERS_IMPLEMENTED",
+    "AVIOPEC_INTELLIGENCE_PROBE_PREFIXES",
+    "AVIOPEC_LLM_INTELLIGENCE_IMPLEMENTED",
+    "AVIOPEC_RAG_IMPLEMENTED",
+    "FORBIDDEN_PROMPT_CONTEXT_KEYS",
+    "INTELLIGENCE_DATA_DOMAINS",
+    "MAINTENANCE_AI_STUB_API_PREFIX",
+    "MERCURY_THREAT_ENGINE_MODULE",
+    "OPS_AI_ASSIST_API",
+    "assert_aviopec_llm_unavailable",
+    "assert_background_intelligence_scope",
+    "assert_domains_explicitly_granted",
+    "assert_prompt_context_safe",
+    "assert_rag_unavailable",
+    "is_maintenance_ai_stub_api",
+    "is_ops_ai_assist_api",
+    "resolve_intelligence_tenant_scope",
+]
