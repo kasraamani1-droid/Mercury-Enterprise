@@ -271,6 +271,7 @@ class OperatorStore:
 
     def set_role(self, operator: str, role: str, *, db: Session | None = None) -> dict[str, str]:
         from ..org.models import OrgUser
+        from .sessions import session_store
 
         Role(role)
         record = self._operators.get(operator)
@@ -286,6 +287,9 @@ class OperatorStore:
             db.add(user)
             db.flush()
             self._operators[operator] = {"role": role}
+            # CP11: privilege changes must invalidate existing sessions immediately
+            # so stale session["role"] cannot retain revoked/downgraded capabilities.
+            session_store.delete_for_operator(operator)
             return {"operator": operator, "role": role}
         if record is None:
             raise ValueError("operator_not_found")
@@ -296,6 +300,7 @@ class OperatorStore:
         ):
             raise ValueError("last_admin")
         record["role"] = role
+        session_store.delete_for_operator(operator)
         return {"operator": operator, "role": role}
 
     def snapshot(self) -> dict[str, dict[str, str]]:
