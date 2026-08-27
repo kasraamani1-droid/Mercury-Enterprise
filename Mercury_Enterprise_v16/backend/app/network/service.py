@@ -19,9 +19,11 @@ from ..platform.event_framework import event_framework
 from ..shared import ActorContext, clamp_page
 from .catalog import (
     COLLABORATION_TYPES,
+    DEFAULT_PARTNERSHIP_PERMISSIONS_JSON,
     EVENT_TYPES,
     MESSAGE_SCOPES,
     ORG_TYPES,
+    PARTNERSHIP_PERMISSIONS,
     PARTNERSHIP_TYPES,
     PROFESSIONAL_ROLES,
     SHARE_MODES,
@@ -59,6 +61,72 @@ def _ai_meta(**kwargs) -> str:
     }
     base.update(kwargs)
     return json.dumps(base)
+
+
+def _normalize_partnership_permissions(
+    raw: str | None,
+    *,
+    allow_empty: bool = False,
+) -> list[str]:
+    """Parse and validate partnership capability grants (CP10).
+
+    Fail closed: reject wildcards, unknown names, malformed JSON, and non-lists.
+    Only explicitly allowlisted capability strings are accepted.
+    """
+    if raw is None or (isinstance(raw, str) and not str(raw).strip()):
+        raise HTTPException(status_code=400, detail="Partnership permissions are required")
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=400, detail="Malformed partnership permissions_json"
+        ) from exc
+    if not isinstance(parsed, list):
+        raise HTTPException(
+            status_code=400, detail="Partnership permissions_json must be a JSON array"
+        )
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in parsed:
+        if not isinstance(item, str) or not item.strip():
+            raise HTTPException(
+                status_code=400, detail="Partnership permissions must be non-empty strings"
+            )
+        perm = item.strip()
+        if perm == "*":
+            raise HTTPException(
+                status_code=400,
+                detail="Wildcard partnership permissions are not allowed",
+            )
+        if perm not in PARTNERSHIP_PERMISSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown partnership permission: {perm}",
+            )
+        if perm not in seen:
+            seen.add(perm)
+            normalized.append(perm)
+    if not normalized and not allow_empty:
+        raise HTTPException(
+            status_code=400,
+            detail="At least one explicit partnership permission is required",
+        )
+    return normalized
+
+
+def _granted_partnership_permissions(permissions_json: str | None) -> set[str]:
+    """Return only allowlisted grants; never honor '*' or unknown tokens (CP10)."""
+    try:
+        parsed = json.loads(permissions_json or "[]")
+    except (TypeError, json.JSONDecodeError):
+        return set()
+    if not isinstance(parsed, list):
+        return set()
+    granted: set[str] = set()
+    for item in parsed:
+        if isinstance(item, str) and item in PARTNERSHIP_PERMISSIONS:
+            granted.add(item)
+    return granted
 
 
 class NetworkService:
@@ -354,11 +422,8 @@ class NetworkService:
             self.db.commit()
             raise HTTPException(status_code=403, detail="Partnership expired")
         if permission:
-            try:
-                perms = json.loads(row.permissions_json or "[]")
-            except json.JSONDecodeError:
-                perms = []
-            if permission not in perms and "*" not in perms:
+            granted = _granted_partnership_permissions(row.permissions_json)
+            if permission not in granted:
                 raise HTTPException(
                     status_code=403, detail=f"Partnership lacks permission: {permission}"
                 )
@@ -372,13 +437,16 @@ class NetworkService:
         partner = kwargs["partner_organization_id"].strip()
         if partner == org_id:
             raise HTTPException(status_code=400, detail="Cannot partner with self")
+        raw_perms = kwargs.get("permissions_json")
+        if raw_perms is None or (isinstance(raw_perms, str) and not str(raw_perms).strip()):
+            raw_perms = DEFAULT_PARTNERSHIP_PERMISSIONS_JSON
+        permissions_json = json.dumps(_normalize_partnership_permissions(raw_perms))
         row = NetworkPartnership(
             organization_id=org_id,
             partner_organization_id=partner,
             partnership_type=ptype,
             status="proposed",
-            permissions_json=kwargs.get("permissions_json")
-            or '["messaging","document_share","collaboration"]',
+            permissions_json=permissions_json,
             contracts_json=kwargs.get("contracts_json") or "[]",
             expires_at=kwargs.get("expires_at"),
             notes=(kwargs.get("notes") or "").strip(),
@@ -414,6 +482,8 @@ class NetworkService:
         row = self.db.get(NetworkPartnership, partnership_id)
         if row is None or row.deleted_at is not None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Partnership not found")
+        # CP10: refuse to activate partnerships with wildcard/unknown/malformed grants.
+        _normalize_partnership_permissions(row.permissions_json, allow_empty=True)
         row.status = "active"
         row.approved_by = actor.username
         row.updated_at = datetime.utcnow()

@@ -51,6 +51,18 @@ PARTNERSHIP_TYPES = (
 
 PARTNERSHIP_STATUSES = ("proposed", "active", "suspended", "expired", "revoked")
 
+# Explicit, bounded partnership capabilities (CP10). Wildcard "*" is never valid.
+PARTNERSHIP_PERMISSIONS = frozenset(
+    {
+        "messaging",
+        "document_share",
+        "collaboration",
+        "directory",
+    }
+)
+
+DEFAULT_PARTNERSHIP_PERMISSIONS_JSON = '["messaging","document_share","collaboration"]'
+
 COLLABORATION_TYPES = (
     "engineering_support",
     "repair_quotation",

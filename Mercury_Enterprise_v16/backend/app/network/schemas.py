@@ -89,6 +89,7 @@ class PartnershipCreate(BaseModel):
     organization_id: str | None = None
     partner_organization_id: str = Field(min_length=1, max_length=80)
     partnership_type: str = Field(min_length=1, max_length=80)
+    # Default is an explicit allowlisted set; server re-validates (CP10).
     permissions_json: str = '["messaging","document_share","collaboration"]'
     contracts_json: str = "[]"
     notes: str = ""
