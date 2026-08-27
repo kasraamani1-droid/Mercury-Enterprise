@@ -52,6 +52,22 @@ def _ai_meta(**kwargs) -> str:
     return json.dumps(base)
 
 
+# CP8C — Jobs/Recruitment boundary on existing marketplace stubs only.
+# There is no dedicated Jobs product module; careers listings + jobs category are demos.
+JOBS_LISTING_TYPES = frozenset({"careers", "jobs"})
+JOBS_PRODUCT_CATEGORIES = frozenset({"jobs"})
+JOB_OFFER_MODES = frozenset({"job"})
+
+
+def _is_jobs_offer(*, category: str, offer_mode: str) -> bool:
+    return category in JOBS_PRODUCT_CATEGORIES or offer_mode in JOB_OFFER_MODES
+
+
+def _sanitize_jobs_product_documents(_documents_json: str) -> str:
+    """Fail closed: job offers must not carry applicant/resume document bags."""
+    return "[]"
+
+
 class MarketplaceService:
     def __init__(self, db: Session) -> None:
         self.db = db
@@ -616,6 +632,9 @@ class MarketplaceService:
             raise HTTPException(status_code=400, detail="Invalid category")
         org_id = self.resolve_org(actor, organization_id)
         self._get_seller_row(org_id, seller_id)
+        # CP8C: job offers are commercial stubs — never store applicant/resume document bags.
+        if _is_jobs_offer(category=category, offer_mode=offer_mode):
+            documents_json = _sanitize_jobs_product_documents(documents_json)
         row = MarketplaceProduct(
             organization_id=org_id,
             seller_id=seller_id,
