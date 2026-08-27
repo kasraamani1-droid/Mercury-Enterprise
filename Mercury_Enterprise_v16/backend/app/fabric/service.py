@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..org.service import OrganizationService
+from ..org.workspace import require_requested_org
 from ..platform.audit_engine import AuditEngine
 from ..platform.event_framework import event_framework
 from ..platform.models import PlatformSearchDocument
@@ -64,9 +65,15 @@ class FabricService:
         self.search_repo = PlatformRepository(db)
 
     def resolve_org(self, actor: ActorContext, organization_id: str | None = None) -> str:
-        org_id = (organization_id or actor.organization_id or "").strip()
-        if not org_id:
-            raise HTTPException(status_code=400, detail="Organization is required")
+        """Bind Fabric operations to the authenticated active workspace (CP9).
+
+        Client-supplied ``organization_id`` must equal the session organization.
+        Membership / platform admin alone must not authorize off-workspace access.
+        """
+        org_id = require_requested_org(
+            session_org_id=str(actor.organization_id or ""),
+            requested_org_id=organization_id,
+        )
         self.org.assert_org_access(
             username=actor.username, session_role=actor.role, organization_id=org_id
         )
