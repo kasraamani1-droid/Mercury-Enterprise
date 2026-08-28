@@ -18,6 +18,13 @@ def permissions_allowed(
     required: tuple[str, ...],
 ) -> bool:
     """True when session role or org-scoped temp/custom grants satisfy ALL required perms."""
+    if str(session.get("auth_method") or "") == "api_key" and session.get("api_key_id"):
+        scopes = {
+            value.strip()
+            for value in str(session.get("api_key_scopes") or "").split(",")
+            if value.strip()
+        }
+        return set(required).issubset(scopes)
     from ..platform.permission_service import PermissionService
 
     return PermissionService(db).allows(
