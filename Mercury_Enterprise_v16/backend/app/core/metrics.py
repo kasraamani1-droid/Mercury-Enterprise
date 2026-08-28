@@ -34,6 +34,10 @@ RATE_LIMIT_BLOCKS = Counter(
     "Requests blocked by application rate limiting",
     ["bucket"],
 )
+AUDIT_INTEGRITY_FAILURES = Counter(
+    "mercury_audit_integrity_failures_total",
+    "Audit hash-chain verification failures",
+)
 ACTIVE_USERS = Gauge(
     "mercury_active_users",
     "Active authenticated sessions",
@@ -105,6 +109,10 @@ def observe_rate_limit_block(bucket: str) -> None:
     RATE_LIMIT_BLOCKS.labels(bucket=bucket).inc()
 
 
+def observe_audit_integrity_failure() -> None:
+    AUDIT_INTEGRITY_FAILURES.inc()
+
+
 def observe_request(*, method: str, path: str, status_code: int, duration_seconds: float) -> None:
     label_path = normalize_path(path)
     REQUESTS.labels(method=method, path=label_path, status=str(status_code)).inc()
@@ -139,6 +147,7 @@ def metrics_snapshot() -> dict[str, Any]:
         "http_requests_total": _counter_total(REQUESTS),
         "http_errors_total": _counter_total(ERRORS),
         "rate_limit_blocks_total": _counter_total(RATE_LIMIT_BLOCKS),
+        "audit_integrity_failures_total": _counter_total(AUDIT_INTEGRITY_FAILURES),
     }
 
 

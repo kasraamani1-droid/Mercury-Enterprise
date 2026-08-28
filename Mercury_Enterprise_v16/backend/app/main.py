@@ -43,6 +43,7 @@ from .audit import (
     list_audit_events,
     normalize_provenance,
     record_audit,
+    verify_audit_chain,
 )
 from .database import SessionLocal, ensure_schema, get_db
 from .decision import DecisionEngine
@@ -50,6 +51,7 @@ from .models import ApprovalRequest, Evidence, Incident, TimelineEvent
 from .reporting import build_report_history, build_report_summary
 from .schemas import (
     AuditEventOut,
+    AuditIntegrityOut,
     DecisionEvaluateRequest,
     DecisionReviewRequest,
     EvidenceCreate,
@@ -1890,6 +1892,26 @@ def incident_report(
         "generated_at": utcnow().isoformat(),
         "simulated": True,
     }
+
+
+@app.get("/api/v1/audit/integrity", response_model=AuditIntegrityOut)
+def audit_integrity(
+    db: Session = Depends(get_db),
+    session: dict[str, datetime | str] = Depends(require_permissions("audit.read")),
+) -> AuditIntegrityOut:
+    organization_id = str(session["organization_id"])
+    site_id = str(session["site_id"])
+    result = verify_audit_chain(db, organization_id=organization_id, site_id=site_id)
+    if not bool(result["valid"]):
+        metrics_mod.observe_audit_integrity_failure()
+        logger.error(
+            "AUDIT_CHAIN_INVALID organization_id=%s site_id=%s failed_event_id=%s events_checked=%s",
+            organization_id,
+            site_id,
+            result["failed_event_id"],
+            result["events_checked"],
+        )
+    return AuditIntegrityOut(**result)
 
 
 @app.get("/api/v1/audit", response_model=list[AuditEventOut])

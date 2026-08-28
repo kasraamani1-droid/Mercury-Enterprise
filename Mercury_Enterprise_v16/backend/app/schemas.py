@@ -95,6 +95,13 @@ class AuditEventOut(BaseModel):
     event_hash: str = ""
 
 
+class AuditIntegrityOut(BaseModel):
+    valid: bool
+    events_checked: int
+    failed_event_id: str | None = None
+    head_hash: str = ""
+
+
 class DecisionEvaluateRequest(BaseModel):
     mission_id: str
     track_id: str
