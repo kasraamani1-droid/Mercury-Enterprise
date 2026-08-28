@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..security.controlled_actions import require_controlled_action
 from ..security.runtime_authz import require_allowed
 from ..shared import ActorContext
 from .schemas import (
@@ -136,9 +137,11 @@ def list_role_templates(
 @router.post("/identity/api-keys", response_model=ApiKeyOut, status_code=201)
 def create_api_key(
     payload: ApiKeyCreate,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> ApiKeyOut:
+    require_controlled_action(request, session, db, "credential.api_key.manage")
     return _svc(db).create_api_key(payload, _actor(session))
 
 
@@ -156,18 +159,22 @@ def list_api_keys(
 @router.post("/identity/api-keys/{key_id}/revoke", response_model=ApiKeyOut)
 def revoke_api_key(
     key_id: str,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> ApiKeyOut:
+    require_controlled_action(request, session, db, "credential.api_key.manage")
     return _svc(db).revoke_api_key(key_id, _actor(session))
 
 
 @router.post("/identity/pats", response_model=PatOut, status_code=201)
 def create_pat(
     payload: PatCreate,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> PatOut:
+    require_controlled_action(request, session, db, "credential.pat.manage")
     return _svc(db).create_pat(payload, _actor(session))
 
 
@@ -185,9 +192,11 @@ def list_pats(
 @router.post("/identity/pats/{pat_id}/revoke", response_model=PatOut)
 def revoke_pat(
     pat_id: str,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> PatOut:
+    require_controlled_action(request, session, db, "credential.pat.manage")
     return _svc(db).revoke_pat(pat_id, _actor(session))
 
 
@@ -292,9 +301,11 @@ def list_facilities(
 @router.post("/rbac/roles", response_model=CustomRoleOut, status_code=201)
 def create_custom_role(
     payload: CustomRoleCreate,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> CustomRoleOut:
+    require_controlled_action(request, session, db, "rbac.role.create")
     return _svc(db).create_custom_role(payload, _actor(session))
 
 
@@ -314,9 +325,11 @@ def list_custom_roles(
 @router.post("/rbac/temporary-access", response_model=TemporaryAccessOut, status_code=201)
 def grant_temporary_access(
     payload: TemporaryAccessCreate,
+    request: Request,
     session: Session_ = Depends(require_platform_manage),
     db: Session = Depends(get_db),
 ) -> TemporaryAccessOut:
+    require_controlled_action(request, session, db, "rbac.temporary_access.grant")
     return _svc(db).grant_temporary_access(payload, _actor(session))
 
 

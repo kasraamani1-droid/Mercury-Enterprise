@@ -32,6 +32,10 @@ CONTROLLED_ACTIONS: dict[str, str] = {
     "technical_record.amend": "Technical record amendment",
     "authorization.grant": "Certifying authorization grant or change",
     "certification.release": "Aircraft release / return to service",
+    "credential.api_key.manage": "API-key create or revoke",
+    "credential.pat.manage": "Personal access token create or revoke",
+    "rbac.role.create": "Custom role creation",
+    "rbac.temporary_access.grant": "Temporary privilege grant",
 }
 
 # Maintenance certification steps reuse the same step-up ids as findings.
