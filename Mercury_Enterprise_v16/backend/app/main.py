@@ -2223,7 +2223,8 @@ def dashboard_summary(
 
 @app.websocket("/api/v1/ws")
 async def websocket_gateway(websocket: WebSocket):
-    session = _validate_session(_websocket_session_id(websocket))
+    session_id = _websocket_session_id(websocket)
+    session = _validate_session(session_id)
     if session is None:
         await websocket.close(code=1008)
         return
@@ -2235,6 +2236,7 @@ async def websocket_gateway(websocket: WebSocket):
         websocket,
         organization_id=str(session["organization_id"]),
         site_id=str(session["site_id"]),
+        session_id=session_id,
     )
     try:
         context = _session_context_payload(session)
@@ -2251,6 +2253,9 @@ async def websocket_gateway(websocket: WebSocket):
         )
         while True:
             message = await websocket.receive_text()
+            live = await manager.refresh(websocket)
+            if live is None:
+                return
             if message.lower() == "ping":
                 await websocket.send_json({"type": "pong", "timestamp": utcnow().isoformat()})
     except WebSocketDisconnect:
