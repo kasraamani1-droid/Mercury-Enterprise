@@ -3,10 +3,12 @@ import sys
 from pathlib import Path
 
 # Must run before importing app (Settings reads env at import time).
-TEST_AUTH_PASSWORD = os.environ.setdefault(
-    "MERCURY_AUTH_PASSWORD",
-    "ci-test-password-not-for-production",
-)
+TEST_AUTH_PASSWORD = "ci-test-password-not-for-production"
+os.environ["MERCURY_AUTH_PASSWORD"] = TEST_AUTH_PASSWORD
+# The isolated pytest database persists between runs for speed. Pin the
+# test-only MFA key material so ciphertext never depends on host secrets.
+os.environ["COOKIE_SECRET"] = "ci-test-cookie-secret-not-for-production-2026"
+os.environ["JWT_SECRET"] = "ci-test-jwt-secret-not-for-production-2026"
 os.environ.setdefault("MERCURY_ENV", "development")
 # Isolate SQLite tests from a running local server that may hold mercury.db.
 # PostgreSQL DATABASE_URL is left unchanged. Set MERCURY_TEST_KEEP_DATABASE_URL=1 to skip.
@@ -35,7 +37,7 @@ os.environ.setdefault("MERCURY_ARGON2_PARALLELISM", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.database import ensure_schema
+from app.database import engine, ensure_schema
 from app.main import (
     seed_components,
     seed_demo,
@@ -59,6 +61,17 @@ from app.main import (
 )
 
 ensure_schema()
+
+
+def reset_test_mfa_enrollments() -> None:
+    """Discard MFA state that may have been encrypted by an older test key."""
+    from sqlalchemy import text
+
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM platform_mfa_enrollments"))
+
+
+reset_test_mfa_enrollments()
 seed_organizations()
 seed_fleet()
 seed_components()
