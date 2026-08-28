@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import threading
 import time
 from collections import defaultdict, deque
@@ -159,6 +161,14 @@ class CompositeRateLimiter:
 
 
 rate_limiter = CompositeRateLimiter()
+
+
+def login_account_key(operator: str) -> str:
+    """Return a privacy-preserving limiter key for one exact directory username."""
+    normalized = (operator or "").strip()
+    secret = (settings.cookie_secret or "").encode("utf-8")
+    digest = hmac.new(secret, normalized.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"login-account:{digest}"
 
 
 def client_key(

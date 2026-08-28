@@ -65,7 +65,7 @@ from .schemas import (
 from .security.authorization import Role, has_permissions, parse_role
 from .security.runtime_authz import require_allowed
 from .security.operators import authenticate_credentials, hash_password, operator_store
-from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, rate_limiter
+from .security.rate_limit import RateLimitStoreUnavailable, classify_rate_limit_path, login_account_key, rate_limiter
 from .security.client_ip import resolve_client_ip_from_request
 from .security.oidc import oidc_service, public_auth_config
 from .security.mfa import (
@@ -205,7 +205,7 @@ def _cleanup_expired_sessions(now: datetime | None = None) -> None:
     session_store.cleanup_expired(now)
 
 
-def _record_login_rate_limit_audit() -> None:
+def _record_login_rate_limit_audit(*, actor: str = "unknown", details: str = "rate_limited") -> None:
     """Identity.md: exhausted login bucket writes security.login_failure (rate_limited)."""
     try:
         db = SessionLocal()
@@ -213,7 +213,7 @@ def _record_login_rate_limit_audit() -> None:
             record_audit(
                 db,
                 action=ACTION_LOGIN_FAILURE,
-                actor="unknown",
+                actor=(actor or "unknown")[:120],
                 actor_role="",
                 organization_id="org-aviation-east",
                 site_id="site-cyul",
@@ -222,7 +222,7 @@ def _record_login_rate_limit_audit() -> None:
                 source="api",
                 outcome="failure",
                 origin="system",
-                details="rate_limited",
+                details=details,
             )
             db.commit()
         finally:
@@ -1159,6 +1159,26 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Password authentication is disabled. Sign in with SSO.",
+        )
+    try:
+        account_allowed = rate_limiter.allow(
+            login_account_key(payload.operator),
+            limit=settings.rate_limit_login_per_minute,
+            window_seconds=60.0,
+        )
+    except RateLimitStoreUnavailable:
+        metrics_mod.observe_rate_limit_block("login_account")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Rate limit store unavailable"},
+        )
+    if not account_allowed:
+        metrics_mod.observe_rate_limit_block("login_account")
+        _record_login_rate_limit_audit(actor=payload.operator, details="account_rate_limited")
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"detail": "Rate limit exceeded", "retry_after_seconds": 60},
+            headers={"Retry-After": "60"},
         )
     role = authenticate_credentials(db, payload.operator, payload.password)
     if role is None:
