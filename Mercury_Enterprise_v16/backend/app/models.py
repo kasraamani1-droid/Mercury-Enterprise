@@ -85,3 +85,5 @@ class AuditEvent(Base):
     outcome: Mapped[str] = mapped_column(String(40), default="success")
     origin: Mapped[str] = mapped_column(String(40), default="operator")
     details: Mapped[str] = mapped_column(Text, default="")
+    previous_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    event_hash: Mapped[str] = mapped_column(String(64), default="", index=True)

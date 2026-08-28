@@ -111,6 +111,14 @@ def ensure_schema() -> None:
         return
 
     with engine.begin() as connection:
+        audit_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(audit_events)")).fetchall()}
+        if "previous_hash" not in audit_columns:
+            connection.execute(text("ALTER TABLE audit_events ADD COLUMN previous_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+        if "event_hash" not in audit_columns:
+            connection.execute(text("ALTER TABLE audit_events ADD COLUMN event_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_events_previous_hash ON audit_events (previous_hash)"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_events_event_hash ON audit_events (event_hash)"))
+
         evidence_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(evidence)")).fetchall()}
         evidence_alterations: list[str] = []
         if "provenance" not in evidence_columns:

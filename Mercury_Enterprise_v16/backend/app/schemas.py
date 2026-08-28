@@ -91,6 +91,8 @@ class AuditEventOut(BaseModel):
     outcome: str
     origin: str
     details: str
+    previous_hash: str = ""
+    event_hash: str = ""
 
 
 class DecisionEvaluateRequest(BaseModel):
