@@ -386,7 +386,7 @@ class FindingsService:
             snapshot = json.loads(row.snapshot_json or "{}")
         except json.JSONDecodeError:
             snapshot = {"raw": row.snapshot_json}
-        revisions = self.repo.list_technical_record_revisions(row.finding_id)
+        revisions = self.repo.list_technical_record_revisions(row.organization_id, row.finding_id)
         latest = max((r.revision for r in revisions), default=1)
         amendments = [
             RecordAmendmentOut(
@@ -401,7 +401,7 @@ class FindingsService:
                 actor_username=a.actor_username,
                 occurred_at=a.occurred_at,
             )
-            for a in self.repo.list_amendments(row.id)
+            for a in self.repo.list_amendments(row.organization_id, row.id)
         ]
         revision_outs: list[TechnicalRecordRevisionOut] = []
         for rev in revisions:
@@ -502,28 +502,28 @@ class FindingsService:
 
     def _get_scoped_action(self, action_id: str, session: dict[str, Any]) -> MaintenanceAction:
         org_id = self._org_id(session)
-        row = self.repo.get_action(action_id)
+        row = self.repo.get_action(org_id, action_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Maintenance action not found")
         return row
 
     def _get_scoped_reference(self, reference_id: str, session: dict[str, Any]) -> TechnicalReference:
         org_id = self._org_id(session)
-        row = self.repo.get_reference(reference_id)
+        row = self.repo.get_reference(org_id, reference_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Technical reference not found")
         return row
 
     def _get_scoped_attachment(self, attachment_id: str, session: dict[str, Any]) -> OpsAttachment:
         org_id = self._org_id(session)
-        row = self.repo.get_attachment(attachment_id)
+        row = self.repo.get_attachment(org_id, attachment_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Attachment not found")
         return row
 
     def _get_scoped_signature(self, signature_id: str, session: dict[str, Any]) -> OpsSignature:
         org_id = self._org_id(session)
-        row = self.repo.get_signature(signature_id)
+        row = self.repo.get_signature(org_id, signature_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Signature not found")
         return row
@@ -799,7 +799,7 @@ class FindingsService:
         inspections = self.repo.list_inspections(organization_id=org_id, finding_id=finding.id)
         transitions = self.repo.list_transitions(finding.id)
         events = self.repo.list_events(organization_id=org_id, finding_id=finding.id, limit=500)
-        record = self.repo.get_technical_record_for_finding(finding.id)
+        record = self.repo.get_technical_record_for_finding(org_id, finding.id)
         return FindingDetailOut(
             finding=self.finding_out(finding),
             work_items=[self.work_out(i) for i in items],
@@ -1181,7 +1181,7 @@ class FindingsService:
             action = self._get_scoped_action(payload.entity_id, session)
             finding = self._get_scoped_finding(action.finding_id, session)
         else:
-            cycle = self.repo.get_inspection(payload.entity_id)
+            cycle = self.repo.get_inspection(org_id, payload.entity_id)
             if cycle is None or cycle.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="Inspection not found")
             finding = self._get_scoped_finding(cycle.finding_id, session)
@@ -1352,7 +1352,7 @@ class FindingsService:
     def get_inspection(self, inspection_id: str, session: dict[str, Any]) -> dict[str, Any]:
         self.authz.require_any(session, PERM_INSPECTION_READ, PERM_INSPECTION_VIEW, PERM_FINDING_READ)
         org_id = self._org_id(session)
-        row = self.repo.get_inspection(inspection_id)
+        row = self.repo.get_inspection(org_id, inspection_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Inspection not found")
         detail = self.get_finding(row.finding_id, session)
@@ -1365,11 +1365,11 @@ class FindingsService:
             raise HTTPException(status_code=400, detail="Rejection reason is required")
         org_id = self._org_id(session)
         try:
-            cycle = self.repo.get_inspection(inspection_id, for_update=True)
+            cycle = self.repo.get_inspection(org_id, inspection_id, for_update=True)
         except OperationalError as exc:
             self.repo.rollback()
             if _is_busy_db(exc):
-                decided = self.repo.get_inspection(inspection_id)
+                decided = self.repo.get_inspection(org_id, inspection_id)
                 if decided is not None and decided.organization_id == org_id:
                     if accept and decided.status == "ACCEPTED":
                         return self.inspection_out(decided)
@@ -1399,7 +1399,7 @@ class FindingsService:
         actor = str(session.get("operator") or "")
         technician_username = ""
         if cycle.technician_signature_id:
-            tech_sig = self.repo.get_signature(cycle.technician_signature_id)
+            tech_sig = self.repo.get_signature(org_id, cycle.technician_signature_id)
             if tech_sig is not None and tech_sig.organization_id == org_id:
                 technician_username = tech_sig.username
         organization = self.org.repo.get_organization(org_id)
@@ -1505,7 +1505,7 @@ class FindingsService:
             self.repo.commit()
         except (IntegrityError, OperationalError) as exc:
             self.repo.rollback()
-            decided = self.repo.get_inspection(inspection_id)
+            decided = self.repo.get_inspection(org_id, inspection_id)
             if decided is not None and decided.organization_id == org_id:
                 if accept and decided.status == "ACCEPTED":
                     return self.inspection_out(decided)
@@ -1539,7 +1539,7 @@ class FindingsService:
             if not accepted:
                 raise HTTPException(status_code=409, detail="An accepted inspection is required to close")
         now = _utcnow()
-        existing = self.repo.get_technical_record_for_finding(finding.id)
+        existing = self.repo.get_technical_record_for_finding(finding.organization_id, finding.id)
         is_reclose = existing is not None or int(getattr(finding, "reopen_count", 0) or 0) > 0
         self._transition_finding(
             finding, "CLOSED", session, reason=statement, inspection_accepted=True
@@ -1561,7 +1561,7 @@ class FindingsService:
         )
         snapshot = self._build_record_snapshot(finding, session, statement)
         if is_reclose and existing is not None:
-            latest = self.repo.latest_technical_record_revision(finding.id)
+            latest = self.repo.latest_technical_record_revision(finding.organization_id, finding.id)
             next_rev = int(latest.revision if latest is not None else 1) + 1
             revision = TechnicalRecordRevision(
                 organization_id=finding.organization_id,
@@ -1702,7 +1702,7 @@ class FindingsService:
         self.repo.flush()
         self.repo.refresh(finding)
         if finding.status == "CLOSED":
-            record = self.repo.get_technical_record_for_finding(finding.id)
+            record = self.repo.get_technical_record_for_finding(finding.organization_id, finding.id)
             if record:
                 return self.record_out(record)
         try:
@@ -1711,7 +1711,7 @@ class FindingsService:
         except (IntegrityError, OperationalError) as exc:
             self.repo.rollback()
             finding = self._get_scoped_finding(finding_id, session)
-            record = self.repo.get_technical_record_for_finding(finding.id)
+            record = self.repo.get_technical_record_for_finding(finding.organization_id, finding.id)
             if finding.status == "CLOSED" and record is not None:
                 return self.record_out(record)
             if isinstance(exc, OperationalError) and _is_busy_db(exc):
@@ -1720,7 +1720,7 @@ class FindingsService:
                     detail="Finding close is already in progress. Retry the same request.",
                 ) from None
             raise HTTPException(status_code=409, detail="Finding is already closed") from None
-        record = self.repo.get_technical_record_for_finding(finding.id)
+        record = self.repo.get_technical_record_for_finding(finding.organization_id, finding.id)
         if record is None:
             raise HTTPException(status_code=500, detail="Technical record was not created")
         return self.record_out(record)
@@ -1806,7 +1806,7 @@ class FindingsService:
     def amend_record(self, record_id: str, payload: RecordAmendRequest, session: dict[str, Any]) -> TechnicalRecordOut:
         self.authz.require(session, PERM_RECORD_AMEND)
         org_id = self._org_id(session)
-        row = self.repo.get_technical_record(record_id)
+        row = self.repo.get_technical_record(org_id, record_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Technical record not found")
         reason = payload.reason.strip()
@@ -1819,13 +1819,13 @@ class FindingsService:
             facility_id=finding.facility_id if finding else None,
             role_snapshot="records",
         )
-        latest = self.repo.latest_technical_record_revision(row.finding_id)
+        latest = self.repo.latest_technical_record_revision(org_id, row.finding_id)
         revision = int(payload.revision or (latest.revision if latest is not None else 1))
         actor = str(session.get("operator") or "")
         field_path = payload.field_path or "notes"
         amended_value = payload.amended_value.strip()
         now = _utcnow()
-        for existing in self.repo.list_amendments(row.id):
+        for existing in self.repo.list_amendments(org_id, row.id):
             if (
                 existing.actor_username == actor
                 and existing.field_path == field_path
@@ -1887,7 +1887,7 @@ class FindingsService:
     def get_record(self, record_id: str, session: dict[str, Any]) -> TechnicalRecordOut:
         self.authz.require(session, PERM_RECORD_VIEW)
         org_id = self._org_id(session)
-        row = self.repo.get_technical_record(record_id)
+        row = self.repo.get_technical_record(org_id, record_id)
         if row is None or row.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Technical record not found")
         return self.record_out(row)

@@ -192,14 +192,29 @@ class FindingsRepository:
         )
 
     # --- actions / refs / attachments ---
-    def get_action(self, action_id: str) -> MaintenanceAction | None:
-        return self.db.get(MaintenanceAction, action_id)
+    def get_action(self, organization_id: str, action_id: str) -> MaintenanceAction | None:
+        return self.db.scalar(
+            select(MaintenanceAction).where(
+                MaintenanceAction.organization_id == organization_id,
+                MaintenanceAction.id == action_id,
+            )
+        )
 
-    def get_reference(self, reference_id: str) -> TechnicalReference | None:
-        return self.db.get(TechnicalReference, reference_id)
+    def get_reference(self, organization_id: str, reference_id: str) -> TechnicalReference | None:
+        return self.db.scalar(
+            select(TechnicalReference).where(
+                TechnicalReference.organization_id == organization_id,
+                TechnicalReference.id == reference_id,
+            )
+        )
 
-    def get_attachment(self, attachment_id: str) -> OpsAttachment | None:
-        return self.db.get(OpsAttachment, attachment_id)
+    def get_attachment(self, organization_id: str, attachment_id: str) -> OpsAttachment | None:
+        return self.db.scalar(
+            select(OpsAttachment).where(
+                OpsAttachment.organization_id == organization_id,
+                OpsAttachment.id == attachment_id,
+            )
+        )
 
     def list_actions(self, *, organization_id: str, work_item_id: str | None = None, finding_id: str | None = None) -> list[MaintenanceAction]:
         stmt = select(MaintenanceAction).where(MaintenanceAction.organization_id == organization_id)
@@ -254,8 +269,13 @@ class FindingsRepository:
             stmt = stmt.where(OpsSignature.work_item_id == work_item_id)
         return list(self.db.scalars(stmt.order_by(OpsSignature.signed_at.asc())).all())
 
-    def get_signature(self, signature_id: str) -> OpsSignature | None:
-        return self.db.get(OpsSignature, signature_id)
+    def get_signature(self, organization_id: str, signature_id: str) -> OpsSignature | None:
+        return self.db.scalar(
+            select(OpsSignature).where(
+                OpsSignature.organization_id == organization_id,
+                OpsSignature.id == signature_id,
+            )
+        )
 
     # --- inspections / records / events ---
     def list_inspections(
@@ -279,8 +299,13 @@ class FindingsRepository:
         stmt = stmt.order_by(InspectionCycle.submitted_at.desc()).offset(off).limit(lim)
         return list(self.db.scalars(stmt).all())
 
-    def get_inspection(self, inspection_id: str, *, for_update: bool = False) -> InspectionCycle | None:
-        stmt = select(InspectionCycle).where(InspectionCycle.id == inspection_id)
+    def get_inspection(
+        self, organization_id: str, inspection_id: str, *, for_update: bool = False
+    ) -> InspectionCycle | None:
+        stmt = select(InspectionCycle).where(
+            InspectionCycle.organization_id == organization_id,
+            InspectionCycle.id == inspection_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalar(stmt)
@@ -291,33 +316,58 @@ class FindingsRepository:
         )
         return int(current or 0) + 1
 
-    def get_technical_record_for_finding(self, finding_id: str) -> TechnicalRecord | None:
-        return self.db.scalar(select(TechnicalRecord).where(TechnicalRecord.finding_id == finding_id))
+    def get_technical_record_for_finding(
+        self, organization_id: str, finding_id: str
+    ) -> TechnicalRecord | None:
+        return self.db.scalar(
+            select(TechnicalRecord).where(
+                TechnicalRecord.organization_id == organization_id,
+                TechnicalRecord.finding_id == finding_id,
+            )
+        )
 
-    def get_technical_record(self, record_id: str) -> TechnicalRecord | None:
-        return self.db.get(TechnicalRecord, record_id)
+    def get_technical_record(self, organization_id: str, record_id: str) -> TechnicalRecord | None:
+        return self.db.scalar(
+            select(TechnicalRecord).where(
+                TechnicalRecord.organization_id == organization_id,
+                TechnicalRecord.id == record_id,
+            )
+        )
 
-    def list_technical_record_revisions(self, finding_id: str) -> list[TechnicalRecordRevision]:
+    def list_technical_record_revisions(
+        self, organization_id: str, finding_id: str
+    ) -> list[TechnicalRecordRevision]:
         return list(
             self.db.scalars(
                 select(TechnicalRecordRevision)
-                .where(TechnicalRecordRevision.finding_id == finding_id)
+                .where(
+                    TechnicalRecordRevision.organization_id == organization_id,
+                    TechnicalRecordRevision.finding_id == finding_id,
+                )
                 .order_by(TechnicalRecordRevision.revision.asc())
             ).all()
         )
 
-    def latest_technical_record_revision(self, finding_id: str) -> TechnicalRecordRevision | None:
+    def latest_technical_record_revision(
+        self, organization_id: str, finding_id: str
+    ) -> TechnicalRecordRevision | None:
         return self.db.scalar(
             select(TechnicalRecordRevision)
-            .where(TechnicalRecordRevision.finding_id == finding_id)
+            .where(
+                TechnicalRecordRevision.organization_id == organization_id,
+                TechnicalRecordRevision.finding_id == finding_id,
+            )
             .order_by(TechnicalRecordRevision.revision.desc())
         )
 
-    def list_amendments(self, technical_record_id: str) -> list[RecordAmendment]:
+    def list_amendments(self, organization_id: str, technical_record_id: str) -> list[RecordAmendment]:
         return list(
             self.db.scalars(
                 select(RecordAmendment)
-                .where(RecordAmendment.technical_record_id == technical_record_id)
+                .where(
+                    RecordAmendment.organization_id == organization_id,
+                    RecordAmendment.technical_record_id == technical_record_id,
+                )
                 .order_by(RecordAmendment.occurred_at.asc())
             ).all()
         )
