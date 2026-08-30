@@ -33,8 +33,13 @@ class MaintenanceRepository:
             stmt = stmt.where(FaultCode.status == "active")
         return list(self.db.scalars(stmt).all())
 
-    def get_fault_code(self, fault_code_id: str) -> FaultCode | None:
-        return self.db.get(FaultCode, fault_code_id)
+    def get_fault_code(self, organization_id: str, fault_code_id: str) -> FaultCode | None:
+        return self.db.scalar(
+            select(FaultCode).where(
+                FaultCode.organization_id == organization_id,
+                FaultCode.id == fault_code_id,
+            )
+        )
 
     def get_fault_by_code(self, organization_id: str, code: str) -> FaultCode | None:
         return self.db.scalar(
@@ -61,8 +66,13 @@ class MaintenanceRepository:
             stmt = stmt.where(CriticalTaskPolicy.status == "active")
         return list(self.db.scalars(stmt).all())
 
-    def get_critical_policy(self, policy_id: str) -> CriticalTaskPolicy | None:
-        return self.db.get(CriticalTaskPolicy, policy_id)
+    def get_critical_policy(self, organization_id: str, policy_id: str) -> CriticalTaskPolicy | None:
+        return self.db.scalar(
+            select(CriticalTaskPolicy).where(
+                CriticalTaskPolicy.organization_id == organization_id,
+                CriticalTaskPolicy.id == policy_id,
+            )
+        )
 
     def get_critical_policy_by_code(self, organization_id: str, code: str) -> CriticalTaskPolicy | None:
         return self.db.scalar(
@@ -107,12 +117,16 @@ class MaintenanceRepository:
 
     def get_task(
         self,
+        organization_id: str,
         task_id: str,
         *,
         for_update: bool = False,
         with_events: bool = False,
     ) -> MaintenanceTask | None:
-        stmt = select(MaintenanceTask).where(MaintenanceTask.id == task_id)
+        stmt = select(MaintenanceTask).where(
+            MaintenanceTask.organization_id == organization_id,
+            MaintenanceTask.id == task_id,
+        )
         if with_events:
             stmt = stmt.options(selectinload(MaintenanceTask.certification_events))
         if for_update:
@@ -132,17 +146,27 @@ class MaintenanceRepository:
         return row
 
     # --- signatures / events / logbook ---
-    def get_signature(self, signature_id: str) -> DigitalSignature | None:
-        return self.db.get(DigitalSignature, signature_id)
+    def get_signature(self, organization_id: str, signature_id: str) -> DigitalSignature | None:
+        return self.db.scalar(
+            select(DigitalSignature).where(
+                DigitalSignature.organization_id == organization_id,
+                DigitalSignature.id == signature_id,
+            )
+        )
 
     def add_signature(self, row: DigitalSignature) -> DigitalSignature:
         self.db.add(row)
         return row
 
-    def list_certification_events(self, task_id: str) -> list[CertificationEvent]:
+    def list_certification_events(
+        self, organization_id: str, task_id: str
+    ) -> list[CertificationEvent]:
         stmt = (
             select(CertificationEvent)
-            .where(CertificationEvent.task_id == task_id)
+            .where(
+                CertificationEvent.organization_id == organization_id,
+                CertificationEvent.task_id == task_id,
+            )
             .order_by(CertificationEvent.occurred_at)
         )
         return list(self.db.scalars(stmt).all())
@@ -170,38 +194,58 @@ class MaintenanceRepository:
             stmt = stmt.where(TechnicalLogEntry.aircraft_id == aircraft_id)
         return list(self.db.scalars(stmt).all())
 
-    def list_logbook_for_task(self, task_id: str) -> list[TechnicalLogEntry]:
+    def list_logbook_for_task(
+        self, organization_id: str, task_id: str
+    ) -> list[TechnicalLogEntry]:
         stmt = (
             select(TechnicalLogEntry)
-            .where(TechnicalLogEntry.task_id == task_id)
+            .where(
+                TechnicalLogEntry.organization_id == organization_id,
+                TechnicalLogEntry.task_id == task_id,
+            )
             .order_by(TechnicalLogEntry.occurred_at.desc())
         )
         return list(self.db.scalars(stmt).all())
 
-    def list_signatures_by_ids(self, signature_ids: list[str]) -> list[DigitalSignature]:
+    def list_signatures_by_ids(
+        self, organization_id: str, signature_ids: list[str]
+    ) -> list[DigitalSignature]:
         if not signature_ids:
             return []
-        stmt = select(DigitalSignature).where(DigitalSignature.id.in_(signature_ids))
+        stmt = select(DigitalSignature).where(
+            DigitalSignature.organization_id == organization_id,
+            DigitalSignature.id.in_(signature_ids),
+        )
         return list(self.db.scalars(stmt).all())
 
-    def get_log_entry(self, entry_id: str) -> TechnicalLogEntry | None:
-        return self.db.get(TechnicalLogEntry, entry_id)
+    def get_log_entry(self, organization_id: str, entry_id: str) -> TechnicalLogEntry | None:
+        return self.db.scalar(
+            select(TechnicalLogEntry).where(
+                TechnicalLogEntry.organization_id == organization_id,
+                TechnicalLogEntry.id == entry_id,
+            )
+        )
 
     def add_log_entry(self, row: TechnicalLogEntry) -> TechnicalLogEntry:
         self.db.add(row)
         return row
 
     # --- AI stubs ---
-    def list_index_stubs(
-        self, *, organization_id: str | None = None
-    ) -> list[AiDocumentIndexStub]:
-        stmt = select(AiDocumentIndexStub).order_by(AiDocumentIndexStub.created_at.desc())
-        if organization_id:
-            stmt = stmt.where(AiDocumentIndexStub.organization_id == organization_id)
+    def list_index_stubs(self, *, organization_id: str) -> list[AiDocumentIndexStub]:
+        stmt = (
+            select(AiDocumentIndexStub)
+            .where(AiDocumentIndexStub.organization_id == organization_id)
+            .order_by(AiDocumentIndexStub.created_at.desc())
+        )
         return list(self.db.scalars(stmt).all())
 
-    def get_index_stub(self, index_id: str) -> AiDocumentIndexStub | None:
-        return self.db.get(AiDocumentIndexStub, index_id)
+    def get_index_stub(self, organization_id: str, index_id: str) -> AiDocumentIndexStub | None:
+        return self.db.scalar(
+            select(AiDocumentIndexStub).where(
+                AiDocumentIndexStub.organization_id == organization_id,
+                AiDocumentIndexStub.id == index_id,
+            )
+        )
 
     def add_index_stub(self, row: AiDocumentIndexStub) -> AiDocumentIndexStub:
         self.db.add(row)

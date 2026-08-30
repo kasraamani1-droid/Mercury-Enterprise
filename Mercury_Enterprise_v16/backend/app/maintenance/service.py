@@ -192,7 +192,7 @@ class MaintenanceService:
             pending = True
 
         aircraft = self.fleet.get_aircraft("ac-c-gmea", with_registrations=True)
-        if aircraft and self.repo.get_task("mtask-demo-c-gmea") is None:
+        if aircraft and self.repo.get_task(org_id, "mtask-demo-c-gmea") is None:
             reg = self.fleet.get_current_registration(aircraft.id)
             policy = self.repo.get_critical_policy_by_code(org_id, "CTP-ENGINE")
             fault = self.repo.get_fault_by_code(org_id, "FC-ENG-OIL")
@@ -423,7 +423,12 @@ class MaintenanceService:
         for_update: bool = False,
         with_events: bool = False,
     ) -> MaintenanceTask:
-        row = self.repo.get_task(task_id, for_update=for_update, with_events=with_events)
+        row = self.repo.get_task(
+            session_org_id,
+            task_id,
+            for_update=for_update,
+            with_events=with_events,
+        )
         if row is None:
             raise HTTPException(status_code=404, detail="Maintenance task not found")
         self.org.assert_resource_visible(
@@ -572,10 +577,10 @@ class MaintenanceService:
         self, task_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> TaskAuditTrailOut:
         task = self._get_org_task(task_id, username=username, session_role=session_role, session_org_id=session_org_id, with_events=True)
-        events = self.repo.list_certification_events(task.id)
+        events = self.repo.list_certification_events(task.organization_id, task.id)
         sig_ids = [e.signature_id for e in events if e.signature_id]
-        signatures = self.repo.list_signatures_by_ids(sig_ids) if sig_ids else []
-        logs = self.repo.list_logbook_for_task(task.id)
+        signatures = self.repo.list_signatures_by_ids(task.organization_id, sig_ids) if sig_ids else []
+        logs = self.repo.list_logbook_for_task(task.organization_id, task.id)
         return TaskAuditTrailOut(
             task=self.task_out(task),
             certification_events=[self.event_out(e) for e in events],
@@ -621,11 +626,11 @@ class MaintenanceService:
 
         policy = None
         if payload.critical_policy_id:
-            policy = self.repo.get_critical_policy(payload.critical_policy_id)
+            policy = self.repo.get_critical_policy(org_id, payload.critical_policy_id)
             if policy is None or policy.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="Critical policy not found")
         if payload.fault_code_id:
-            fault = self.repo.get_fault_code(payload.fault_code_id)
+            fault = self.repo.get_fault_code(org_id, payload.fault_code_id)
             if fault is None or fault.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="Fault code not found")
 
@@ -990,7 +995,7 @@ class MaintenanceService:
         )
         self._assert_credential(payload=payload, username=username, employee_id=employee.id)
 
-        prior_events = self.repo.list_certification_events(task.id)
+        prior_events = self.repo.list_certification_events(task.organization_id, task.id)
         existing_steps = {e.step for e in prior_events}
         if payload.step in existing_steps:
             raise HTTPException(status_code=409, detail=f"Step already completed: {payload.step}")
@@ -1179,7 +1184,7 @@ class MaintenanceService:
     def get_signature(
         self, signature_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> DigitalSignatureOut:
-        row = self.repo.get_signature(signature_id)
+        row = self.repo.get_signature(session_org_id, signature_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Signature not found")
         self.org.assert_resource_visible(
@@ -1253,7 +1258,7 @@ class MaintenanceService:
         session_org_id: str,
     ) -> TechnicalLogOut:
         """Append-only amendment: original entry is never mutated."""
-        original = self.repo.get_log_entry(entry_id)
+        original = self.repo.get_log_entry(session_org_id, entry_id)
         if original is None:
             raise HTTPException(status_code=404, detail="Logbook entry not found")
         self.org.assert_resource_visible(

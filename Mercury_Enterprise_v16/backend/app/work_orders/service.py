@@ -123,7 +123,7 @@ class WorkOrderService:
         planner = self.personnel.get_by_org_number(org_id, "E-1001")
         pub = self.publications.get_publication("pub-amm-a320-71")
         pub_rev = pub.current_revision_id if pub else None
-        task = self.maintenance.repo.get_task("mtask-demo-c-gmea")
+        task = self.maintenance.repo.get_task(org_id, "mtask-demo-c-gmea")
         created = False
 
         package = self.repo.get_package("wp-demo-c-gmea") or self.repo.get_package_by_number(
@@ -754,7 +754,11 @@ class WorkOrderService:
         card.version = int(card.version or 1) + 1
         card.updated_at = _utcnow()
         if card.maintenance_task_id:
-            task = self.maintenance.repo.get_task(card.maintenance_task_id, for_update=True)
+            task = self.maintenance.repo.get_task(
+                card.organization_id,
+                card.maintenance_task_id,
+                for_update=True,
+            )
             if task and task.status in {"open", "assigned"}:
                 task.assigned_to_employee_id = payload.technician_employee_id
                 task.status = "assigned"
@@ -978,7 +982,10 @@ class WorkOrderService:
             return self.job_card_out(card)
 
         step = "independent_inspection" if payload.decision == "independent_inspection" else "inspected"
-        events = self.maintenance.repo.list_certification_events(card.maintenance_task_id)
+        events = self.maintenance.repo.list_certification_events(
+            card.organization_id,
+            card.maintenance_task_id,
+        )
         done = {e.step for e in events}
         if "performed" not in done:
             raise HTTPException(
@@ -1096,7 +1103,10 @@ class WorkOrderService:
         if pub is None or pub.status == "archived":
             raise HTTPException(status_code=409, detail="Publication is archived or missing")
 
-        events = self.maintenance.repo.list_certification_events(card.maintenance_task_id)
+        events = self.maintenance.repo.list_certification_events(
+            card.organization_id,
+            card.maintenance_task_id,
+        )
         done = {e.step for e in events}
         if "aircraft_released" in done:
             raise HTTPException(status_code=409, detail="Aircraft already released for linked task")
