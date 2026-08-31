@@ -126,7 +126,7 @@ class WorkOrderService:
         task = self.maintenance.repo.get_task(org_id, "mtask-demo-c-gmea")
         created = False
 
-        package = self.repo.get_package("wp-demo-c-gmea") or self.repo.get_package_by_number(
+        package = self.repo.get_package(org_id, "wp-demo-c-gmea") or self.repo.get_package_by_number(
             org_id, "WP-DEMO-001"
         )
         if package is None:
@@ -155,7 +155,7 @@ class WorkOrderService:
             self.repo.flush()
             created = True
 
-        order = self.repo.get_order("wo-demo-powerplant") or self.repo.get_order_by_number(
+        order = self.repo.get_order(org_id, "wo-demo-powerplant") or self.repo.get_order_by_number(
             org_id, "WO-DEMO-7100"
         )
         if order is None:
@@ -184,7 +184,7 @@ class WorkOrderService:
             self.repo.flush()
             created = True
 
-        card = self.repo.get_job_card("jc-demo-oil") or self.repo.get_job_card_by_number(
+        card = self.repo.get_job_card(org_id, "jc-demo-oil") or self.repo.get_job_card_by_number(
             org_id, "JC-DEMO-001"
         )
         if card is None:
@@ -264,7 +264,7 @@ class WorkOrderService:
             shift_code=row.shift_code or "",
             estimated_hours=Decimal(str(row.estimated_hours or 0)),
             actual_hours=Decimal(str(row.actual_hours or 0)),
-            work_order_count=self.repo.count_orders_in_package(row.id),
+            work_order_count=self.repo.count_orders_in_package(row.organization_id, row.id),
             version=int(row.version or 1),
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -289,7 +289,7 @@ class WorkOrderService:
             due_date=row.due_date,
             estimated_hours=Decimal(str(row.estimated_hours or 0)),
             actual_hours=Decimal(str(row.actual_hours or 0)),
-            job_card_count=self.repo.count_cards_in_order(row.id),
+            job_card_count=self.repo.count_cards_in_order(row.organization_id, row.id),
             version=int(row.version or 1),
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -349,7 +349,7 @@ class WorkOrderService:
     def _get_org_package(
         self, package_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
     ) -> WorkPackage:
-        row = self.repo.get_package(package_id, for_update=for_update)
+        row = self.repo.get_package(session_org_id, package_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Work package not found")
         self.org.assert_resource_visible(
@@ -363,7 +363,7 @@ class WorkOrderService:
     def _get_org_order(
         self, order_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
     ) -> WorkOrder:
-        row = self.repo.get_order(order_id, for_update=for_update)
+        row = self.repo.get_order(session_org_id, order_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Work order not found")
         self.org.assert_resource_visible(
@@ -377,7 +377,7 @@ class WorkOrderService:
     def _get_org_card(
         self, job_card_id: str, *, username: str, session_role: str, session_org_id: str, for_update: bool = False
     ) -> JobCard:
-        row = self.repo.get_job_card(job_card_id, for_update=for_update)
+        row = self.repo.get_job_card(session_org_id, job_card_id, for_update=for_update)
         if row is None:
             raise HTTPException(status_code=404, detail="Job card not found")
         self.org.assert_resource_visible(
@@ -713,7 +713,7 @@ class WorkOrderService:
             order.status = "in_progress"
             order.version = int(order.version or 1) + 1
             order.updated_at = now
-        package = self.repo.get_package(order.work_package_id)
+        package = self.repo.get_package(order.organization_id, order.work_package_id)
         if package and package.status in {"draft", "planned"}:
             package.status = "in_progress"
             package.actual_start = package.actual_start or now
@@ -846,13 +846,13 @@ class WorkOrderService:
         return self.job_card_out(card)
 
     def _rollup_hours(self, card: JobCard) -> None:
-        order = self.repo.get_order(card.work_order_id, for_update=True)
+        order = self.repo.get_order(card.organization_id, card.work_order_id, for_update=True)
         if order is None:
             return
         cards = self.repo.list_job_cards(organization_id=card.organization_id, work_order_id=order.id, limit=500)
         order.actual_hours = sum((Decimal(str(c.actual_hours or 0)) for c in cards), Decimal("0.00"))
         order.updated_at = _utcnow()
-        package = self.repo.get_package(order.work_package_id, for_update=True)
+        package = self.repo.get_package(card.organization_id, order.work_package_id, for_update=True)
         if package is None:
             return
         orders = self.repo.list_orders(organization_id=card.organization_id, work_package_id=package.id, limit=500)
@@ -860,7 +860,7 @@ class WorkOrderService:
         package.updated_at = _utcnow()
 
     def _sync_order_package_status(self, card: JobCard) -> None:
-        order = self.repo.get_order(card.work_order_id, for_update=True)
+        order = self.repo.get_order(card.organization_id, card.work_order_id, for_update=True)
         if order is None:
             return
         cards = self.repo.list_job_cards(organization_id=card.organization_id, work_order_id=order.id, limit=500)
@@ -873,7 +873,7 @@ class WorkOrderService:
             order.status = "in_progress"
         order.version = int(order.version or 1) + 1
         order.updated_at = _utcnow()
-        package = self.repo.get_package(order.work_package_id, for_update=True)
+        package = self.repo.get_package(card.organization_id, order.work_package_id, for_update=True)
         if package is None:
             return
         orders = self.repo.list_orders(organization_id=card.organization_id, work_package_id=package.id, limit=500)
@@ -918,8 +918,16 @@ class WorkOrderService:
     def list_attachments(
         self, job_card_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[JobCardAttachmentOut]:
-        self._get_org_card(job_card_id, username=username, session_role=session_role, session_org_id=session_org_id)
-        return [self.attachment_out(r) for r in self.repo.list_attachments(job_card_id)]
+        card = self._get_org_card(
+            job_card_id,
+            username=username,
+            session_role=session_role,
+            session_org_id=session_org_id,
+        )
+        return [
+            self.attachment_out(r)
+            for r in self.repo.list_attachments(card.organization_id, job_card_id)
+        ]
 
     def inspect_job_card(
         self,

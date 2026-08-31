@@ -33,8 +33,13 @@ class WorkOrderRepository:
             stmt = stmt.where(WorkPackage.status == status)
         return list(self.db.scalars(stmt).all())
 
-    def get_package(self, package_id: str, *, for_update: bool = False) -> WorkPackage | None:
-        stmt = select(WorkPackage).where(WorkPackage.id == package_id)
+    def get_package(
+        self, organization_id: str, package_id: str, *, for_update: bool = False
+    ) -> WorkPackage | None:
+        stmt = select(WorkPackage).where(
+            WorkPackage.organization_id == organization_id,
+            WorkPackage.id == package_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalar(stmt)
@@ -47,9 +52,16 @@ class WorkOrderRepository:
             )
         )
 
-    def count_orders_in_package(self, package_id: str) -> int:
+    def count_orders_in_package(self, organization_id: str, package_id: str) -> int:
         return int(
-            self.db.scalar(select(func.count()).select_from(WorkOrder).where(WorkOrder.work_package_id == package_id))
+            self.db.scalar(
+                select(func.count())
+                .select_from(WorkOrder)
+                .where(
+                    WorkOrder.organization_id == organization_id,
+                    WorkOrder.work_package_id == package_id,
+                )
+            )
             or 0
         )
 
@@ -83,8 +95,13 @@ class WorkOrderRepository:
             stmt = stmt.where(WorkOrder.status == status)
         return list(self.db.scalars(stmt).all())
 
-    def get_order(self, order_id: str, *, for_update: bool = False) -> WorkOrder | None:
-        stmt = select(WorkOrder).where(WorkOrder.id == order_id)
+    def get_order(
+        self, organization_id: str, order_id: str, *, for_update: bool = False
+    ) -> WorkOrder | None:
+        stmt = select(WorkOrder).where(
+            WorkOrder.organization_id == organization_id,
+            WorkOrder.id == order_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalar(stmt)
@@ -97,9 +114,16 @@ class WorkOrderRepository:
             )
         )
 
-    def count_cards_in_order(self, work_order_id: str) -> int:
+    def count_cards_in_order(self, organization_id: str, work_order_id: str) -> int:
         return int(
-            self.db.scalar(select(func.count()).select_from(JobCard).where(JobCard.work_order_id == work_order_id))
+            self.db.scalar(
+                select(func.count())
+                .select_from(JobCard)
+                .where(
+                    JobCard.organization_id == organization_id,
+                    JobCard.work_order_id == work_order_id,
+                )
+            )
             or 0
         )
 
@@ -137,9 +161,17 @@ class WorkOrderRepository:
         return list(self.db.scalars(stmt).all())
 
     def get_job_card(
-        self, job_card_id: str, *, for_update: bool = False, with_attachments: bool = False
+        self,
+        organization_id: str,
+        job_card_id: str,
+        *,
+        for_update: bool = False,
+        with_attachments: bool = False,
     ) -> JobCard | None:
-        stmt = select(JobCard).where(JobCard.id == job_card_id)
+        stmt = select(JobCard).where(
+            JobCard.organization_id == organization_id,
+            JobCard.id == job_card_id,
+        )
         if with_attachments:
             stmt = stmt.options(selectinload(JobCard.attachments))
         if for_update:
@@ -158,10 +190,15 @@ class WorkOrderRepository:
         self.db.add(row)
         return row
 
-    def list_attachments(self, job_card_id: str) -> list[JobCardAttachment]:
+    def list_attachments(self, organization_id: str, job_card_id: str) -> list[JobCardAttachment]:
         stmt = (
             select(JobCardAttachment)
-            .where(JobCardAttachment.job_card_id == job_card_id)
+            .join(JobCard, JobCard.id == JobCardAttachment.job_card_id)
+            .where(
+                JobCardAttachment.organization_id == organization_id,
+                JobCardAttachment.job_card_id == job_card_id,
+                JobCard.organization_id == organization_id,
+            )
             .order_by(JobCardAttachment.created_at.desc())
         )
         return list(self.db.scalars(stmt).all())

@@ -1364,7 +1364,7 @@ class PlanningService:
     def _require_work_package(self, work_package_id: str | None, *, organization_id: str):
         if not work_package_id:
             return None
-        package = self.work_orders.repo.get_package(work_package_id)
+        package = self.work_orders.repo.get_package(organization_id, work_package_id)
         if package is None or package.organization_id != organization_id:
             raise HTTPException(status_code=404, detail="Work package not found")
         return package
@@ -1404,9 +1404,9 @@ class PlanningService:
             )
 
     def _ensure_demo_workforce_lines(self, org_id: str) -> None:
-        package = self.work_orders.repo.get_package("wp-demo-c-gmea") or self.work_orders.repo.get_package_by_number(
-            org_id, "WP-DEMO-001"
-        )
+        package = self.work_orders.repo.get_package(
+            org_id, "wp-demo-c-gmea"
+        ) or self.work_orders.repo.get_package_by_number(org_id, "WP-DEMO-001")
         if package is None:
             return
         if self.repo.list_workforce_lines(org_id, package.id):
