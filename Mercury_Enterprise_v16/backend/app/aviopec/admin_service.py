@@ -281,7 +281,11 @@ class AviopecAdminService:
                 employee = self.personnel.get_employee(profile.personnel_employee_id)
             if employee is None:
                 employee = self.personnel.get_by_username(org_id, profile.username)
-            auths = self.personnel.list_authorizations(employee.id) if employee is not None else []
+            auths = (
+                self.personnel.list_authorizations(org_id, employee.id)
+                if employee is not None
+                else []
+            )
             auth_status, expiry = self._authorization_summary(auths)
             facility_id = profile.primary_facility_id
             out.append(
@@ -603,7 +607,10 @@ class AviopecAdminService:
         employee = self.personnel.get_by_username(org_id, username)
         if employee is None or employee.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Personnel not found")
-        return [self.authorization_out(row, username=username) for row in self.personnel.list_authorizations(employee.id)]
+        return [
+            self.authorization_out(row, username=username)
+            for row in self.personnel.list_authorizations(org_id, employee.id)
+        ]
 
     def create_authorization(
         self, session: dict[str, Any], username: str, payload: AuthorizationIn
@@ -656,7 +663,7 @@ class AviopecAdminService:
         self, session: dict[str, Any], authorization_id: str, payload: AuthorizationPatchIn
     ) -> AuthorizationOut:
         org_id = self._active_org_id(session)
-        row = self.personnel.get_authorization(authorization_id)
+        row = self.personnel.get_authorization(org_id, authorization_id)
         if row is None:
             raise HTTPException(status_code=404, detail="Authorization not found")
         employee = self.personnel.get_employee(row.employee_id)

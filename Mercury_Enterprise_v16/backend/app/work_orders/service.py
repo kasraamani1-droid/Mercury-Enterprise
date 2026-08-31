@@ -413,6 +413,7 @@ class WorkOrderService:
             supplied_employee_id=payload.employee_id,
         )
         self.maintenance._assert_credential(
+            organization_id=card.organization_id,
             payload=CertifyRequest(
                 step="inspected",
                 employee_id=signer.id,

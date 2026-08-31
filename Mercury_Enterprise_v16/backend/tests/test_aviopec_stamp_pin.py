@@ -187,14 +187,14 @@ def test_legacy_plaintext_upgrades_on_verify() -> None:
     db = SessionLocal()
     try:
         svc = PersonnelService(db)
-        assert svc.verify_employee_pin(emp["id"], "5555")
+        assert svc.verify_employee_pin(emp["organization_id"], emp["id"], "5555")
         db.commit()
         stored = db.get(DigitalStampProfile, stamp_id)
         assert stored is not None
         assert stored.pin_hash.startswith("$argon2id$")
         assert stored.stamp_code == ""
         assert stored.pin_hash != "5555"
-        assert not svc.verify_employee_pin(emp["id"], "0000")
+        assert not svc.verify_employee_pin(emp["organization_id"], emp["id"], "0000")
     finally:
         db.close()
 
@@ -207,8 +207,8 @@ def test_correct_and_incorrect_seed_pin_via_maintenance_path() -> None:
     db = SessionLocal()
     try:
         svc = PersonnelService(db)
-        assert svc.verify_employee_pin(emp["id"], LEGACY_PIN)
-        assert not svc.verify_employee_pin(emp["id"], "0000")
+        assert svc.verify_employee_pin(emp["organization_id"], emp["id"], LEGACY_PIN)
+        assert not svc.verify_employee_pin(emp["organization_id"], emp["id"], "0000")
         db.commit()
     finally:
         db.close()

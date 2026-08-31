@@ -772,8 +772,10 @@ class MaintenanceService:
         steps.append("aircraft_released")
         return steps
 
-    def _auth_active(self, employee_id: str, auth_type: str, *, now: datetime) -> bool:
-        for auth in self.personnel.list_authorizations(employee_id):
+    def _auth_active(
+        self, organization_id: str, employee_id: str, auth_type: str, *, now: datetime
+    ) -> bool:
+        for auth in self.personnel.list_authorizations(organization_id, employee_id):
             if auth.auth_type != auth_type or auth.status != "active":
                 continue
             if auth.expires_at is not None and auth.expires_at < now:
@@ -781,8 +783,15 @@ class MaintenanceService:
             return True
         return False
 
-    def _qual_active(self, employee_id: str, allowed_types: set[str], *, now: datetime) -> bool:
-        for qual in self.personnel.list_qualifications(employee_id):
+    def _qual_active(
+        self,
+        organization_id: str,
+        employee_id: str,
+        allowed_types: set[str],
+        *,
+        now: datetime,
+    ) -> bool:
+        for qual in self.personnel.list_qualifications(organization_id, employee_id):
             if qual.qualification_type not in allowed_types or qual.status != "active":
                 continue
             if qual.expires_at is not None and qual.expires_at < now:
@@ -866,7 +875,14 @@ class MaintenanceService:
                 role_snapshot=session_role,
             )
 
-    def _assert_credential(self, *, payload: CertifyRequest, username: str, employee_id: str) -> None:
+    def _assert_credential(
+        self,
+        *,
+        organization_id: str,
+        payload: CertifyRequest,
+        username: str,
+        employee_id: str,
+    ) -> None:
         if payload.method == "password":
             credential = (payload.credential or "").strip()
             if not credential:
@@ -877,7 +893,7 @@ class MaintenanceService:
             credential = (payload.credential or "").strip()
             if not credential:
                 raise HTTPException(status_code=400, detail="PIN credential required")
-            stamps = list(self.personnel.list_stamps(employee_id))
+            stamps = list(self.personnel.list_stamps(organization_id, employee_id))
             if not verify_employee_stamps(stamps, credential):
                 raise HTTPException(status_code=401, detail="Invalid PIN credential")
             self.personnel.flush()
@@ -891,6 +907,7 @@ class MaintenanceService:
     def _assert_step_authority(
         self,
         *,
+        organization_id: str,
         step: str,
         employee_id: str,
         prior_events: list[CertificationEvent],
@@ -899,13 +916,21 @@ class MaintenanceService:
         by_step = {e.step: e for e in prior_events}
         if step == "performed":
             if not self._qual_active(
-                employee_id, {"ame_license", "rating", "type_rating", "training"}, now=now
+                organization_id,
+                employee_id,
+                {"ame_license", "rating", "type_rating", "training"},
+                now=now,
             ):
                 raise HTTPException(status_code=403, detail="Active maintenance qualification required")
         elif step == "inspected":
             if not (
-                self._qual_active(employee_id, {"ame_license", "rating", "type_rating"}, now=now)
-                or self._auth_active(employee_id, "stamp", now=now)
+                self._qual_active(
+                    organization_id,
+                    employee_id,
+                    {"ame_license", "rating", "type_rating"},
+                    now=now,
+                )
+                or self._auth_active(organization_id, employee_id, "stamp", now=now)
             ):
                 raise HTTPException(status_code=403, detail="Inspector qualification or stamp required")
             performed = by_step.get("performed")
@@ -915,7 +940,9 @@ class MaintenanceService:
                     detail="Inspector must differ from the performing technician",
                 )
         elif step == "independent_inspection":
-            if not self._auth_active(employee_id, "independent_inspection", now=now):
+            if not self._auth_active(
+                organization_id, employee_id, "independent_inspection", now=now
+            ):
                 raise HTTPException(status_code=403, detail="Independent inspection authorization required")
             performed = by_step.get("performed")
             if performed and performed.actor_employee_id == employee_id:
@@ -930,7 +957,7 @@ class MaintenanceService:
                     detail="Independent inspector must differ from the inspector",
                 )
         elif step in {"aca_certified", "aircraft_released"}:
-            if not self._auth_active(employee_id, "aca", now=now):
+            if not self._auth_active(organization_id, employee_id, "aca", now=now):
                 raise HTTPException(status_code=403, detail="Active ACA authorization required")
 
     def _canonical_signature_payload(
@@ -993,7 +1020,12 @@ class MaintenanceService:
             organization_id=task.organization_id,
             supplied_employee_id=payload.employee_id,
         )
-        self._assert_credential(payload=payload, username=username, employee_id=employee.id)
+        self._assert_credential(
+            organization_id=task.organization_id,
+            payload=payload,
+            username=username,
+            employee_id=employee.id,
+        )
 
         prior_events = self.repo.list_certification_events(task.organization_id, task.id)
         existing_steps = {e.step for e in prior_events}
@@ -1016,7 +1048,11 @@ class MaintenanceService:
 
         now = _utcnow()
         self._assert_step_authority(
-            step=payload.step, employee_id=employee.id, prior_events=prior_events, now=now
+            organization_id=task.organization_id,
+            step=payload.step,
+            employee_id=employee.id,
+            prior_events=prior_events,
+            now=now,
         )
         self._assert_step_eligibility(
             step=payload.step,

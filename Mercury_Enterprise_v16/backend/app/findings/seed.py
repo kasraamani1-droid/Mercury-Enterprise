@@ -430,7 +430,7 @@ def _ensure_demo_authorizations(personnel: PersonnelRepository, now: datetime) -
         employee = personnel.get_employee(emp_id)
         if employee is None:
             continue
-        existing = personnel.list_authorizations(employee.id)
+        existing = personnel.list_authorizations(employee.organization_id, employee.id)
         if any((getattr(auth, "auth_type", "") or "").strip().lower() == auth_type for auth in existing):
             continue
         personnel.add_authorization(
@@ -644,5 +644,4 @@ def _ensure_alt_workspace(
                 updated_at=now,
             )
         )
-
 

@@ -78,7 +78,10 @@ class PersonnelService:
             self.repo.flush()
             pending = True
 
-        if not any(q.id == "pers-qual-ame-001" for q in self.repo.list_qualifications(employee.id)):
+        if not any(
+            q.id == "pers-qual-ame-001"
+            for q in self.repo.list_qualifications(org_id, employee.id)
+        ):
             self.repo.add_qualification(
                 PersonnelQualification(
                     id="pers-qual-ame-001",
@@ -95,9 +98,9 @@ class PersonnelService:
             )
             pending = True
 
-        existing_auths = {a.id for a in self.repo.list_authorizations(employee.id)}
+        existing_auths = {a.id for a in self.repo.list_authorizations(org_id, employee.id)}
         # Least privilege: technician E-1001 must NOT hold ACA (segregation of duties).
-        aca_tech = self.repo.get_authorization("pers-auth-aca-001")
+        aca_tech = self.repo.get_authorization(org_id, "pers-auth-aca-001")
         if aca_tech is not None and aca_tech.status == "active":
             aca_tech.status = "revoked"
             pending = True
@@ -118,7 +121,9 @@ class PersonnelService:
             )
             pending = True
 
-        if not any(s.id == "pers-stamp-001" for s in self.repo.list_stamps(employee.id)):
+        if not any(
+            s.id == "pers-stamp-001" for s in self.repo.list_stamps(org_id, employee.id)
+        ):
             self.repo.add_stamp(
                 DigitalStampProfile(
                     id="pers-stamp-001",
@@ -133,7 +138,11 @@ class PersonnelService:
             pending = True
         else:
             existing = next(
-                (s for s in self.repo.list_stamps(employee.id) if s.id == "pers-stamp-001"),
+                (
+                    s
+                    for s in self.repo.list_stamps(org_id, employee.id)
+                    if s.id == "pers-stamp-001"
+                ),
                 None,
             )
             if existing is not None and not (existing.pin_hash or "").strip():
@@ -159,7 +168,10 @@ class PersonnelService:
             self.repo.flush()
             pending = True
 
-        if not any(q.id == "pers-qual-ame-002" for q in self.repo.list_qualifications(reviewer.id)):
+        if not any(
+            q.id == "pers-qual-ame-002"
+            for q in self.repo.list_qualifications(org_id, reviewer.id)
+        ):
             self.repo.add_qualification(
                 PersonnelQualification(
                     id="pers-qual-ame-002",
@@ -176,7 +188,7 @@ class PersonnelService:
             )
             pending = True
 
-        rev_auths = {a.id for a in self.repo.list_authorizations(reviewer.id)}
+        rev_auths = {a.id for a in self.repo.list_authorizations(org_id, reviewer.id)}
         if "pers-auth-aca-002" not in rev_auths:
             self.repo.add_authorization(
                 PersonnelAuthorization(
@@ -234,7 +246,10 @@ class PersonnelService:
             inspector.updated_at = now
             pending = True
 
-        if not any(q.id == "pers-qual-ame-003" for q in self.repo.list_qualifications(inspector.id)):
+        if not any(
+            q.id == "pers-qual-ame-003"
+            for q in self.repo.list_qualifications(org_id, inspector.id)
+        ):
             self.repo.add_qualification(
                 PersonnelQualification(
                     id="pers-qual-ame-003",
@@ -251,7 +266,7 @@ class PersonnelService:
             )
             pending = True
 
-        ii_auths = {a.id for a in self.repo.list_authorizations(inspector.id)}
+        ii_auths = {a.id for a in self.repo.list_authorizations(org_id, inspector.id)}
         if "pers-auth-ii-003" not in ii_auths:
             self.repo.add_authorization(
                 PersonnelAuthorization(
@@ -475,10 +490,13 @@ class PersonnelService:
     def list_qualifications(
         self, employee_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[QualificationOut]:
-        self._get_org_employee(
+        employee = self._get_org_employee(
             employee_id, username=username, session_role=session_role, session_org_id=session_org_id
         )
-        return [self.qualification_out(r) for r in self.repo.list_qualifications(employee_id)]
+        return [
+            self.qualification_out(r)
+            for r in self.repo.list_qualifications(employee.organization_id, employee.id)
+        ]
 
     def create_qualification(
         self,
@@ -514,10 +532,13 @@ class PersonnelService:
     def list_authorizations(
         self, employee_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[AuthorizationOut]:
-        self._get_org_employee(
+        employee = self._get_org_employee(
             employee_id, username=username, session_role=session_role, session_org_id=session_org_id
         )
-        return [self.authorization_out(r) for r in self.repo.list_authorizations(employee_id)]
+        return [
+            self.authorization_out(r)
+            for r in self.repo.list_authorizations(employee.organization_id, employee.id)
+        ]
 
     def create_authorization(
         self,
@@ -609,7 +630,7 @@ class PersonnelService:
         employee = self._get_org_employee(
             employee_id, username=username, session_role=session_role, session_org_id=session_org_id
         )
-        row = self.repo.get_stamp(stamp_id)
+        row = self.repo.get_stamp(employee.organization_id, stamp_id)
         if row is None or row.employee_id != employee.id:
             raise HTTPException(status_code=404, detail="Stamp not found")
         try:
@@ -622,8 +643,8 @@ class PersonnelService:
         self.repo.refresh(row)
         return self.stamp_out(row)
 
-    def verify_employee_pin(self, employee_id: str, pin: str) -> bool:
-        rows = self.repo.list_stamps(employee_id)
+    def verify_employee_pin(self, organization_id: str, employee_id: str, pin: str) -> bool:
+        rows = self.repo.list_stamps(organization_id, employee_id)
         matched = verify_employee_stamps(rows, pin)
         if matched:
             self.repo.flush()
@@ -635,4 +656,7 @@ class PersonnelService:
         employee = self._get_org_employee(
             employee_id, username=username, session_role=session_role, session_org_id=session_org_id
         )
-        return [self.stamp_out(row) for row in self.repo.list_stamps(employee.id)]
+        return [
+            self.stamp_out(row)
+            for row in self.repo.list_stamps(employee.organization_id, employee.id)
+        ]

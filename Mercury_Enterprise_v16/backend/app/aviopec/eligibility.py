@@ -138,7 +138,7 @@ class PersonnelEligibility:
         employee = self.personnel.get_by_username(organization_id, username)
         auths: list[PersonnelAuthorization] = []
         if employee is not None:
-            auths = self.personnel.list_authorizations(employee.id)
+            auths = self.personnel.list_authorizations(organization_id, employee.id)
         display = ""
         emp_no = ""
         if employee is not None:

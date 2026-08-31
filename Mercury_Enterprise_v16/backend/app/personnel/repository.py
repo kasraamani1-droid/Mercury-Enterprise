@@ -65,10 +65,16 @@ class PersonnelRepository:
         return row
 
     # --- qualifications ---
-    def list_qualifications(self, employee_id: str) -> list[PersonnelQualification]:
+    def list_qualifications(
+        self, organization_id: str, employee_id: str
+    ) -> list[PersonnelQualification]:
         stmt = (
             select(PersonnelQualification)
-            .where(PersonnelQualification.employee_id == employee_id)
+            .join(PersonnelEmployee, PersonnelEmployee.id == PersonnelQualification.employee_id)
+            .where(
+                PersonnelEmployee.organization_id == organization_id,
+                PersonnelQualification.employee_id == employee_id,
+            )
             .order_by(PersonnelQualification.created_at.desc())
         )
         return list(self.db.scalars(stmt).all())
@@ -78,32 +84,58 @@ class PersonnelRepository:
         return row
 
     # --- authorizations ---
-    def list_authorizations(self, employee_id: str) -> list[PersonnelAuthorization]:
+    def list_authorizations(
+        self, organization_id: str, employee_id: str
+    ) -> list[PersonnelAuthorization]:
         stmt = (
             select(PersonnelAuthorization)
-            .where(PersonnelAuthorization.employee_id == employee_id)
+            .join(PersonnelEmployee, PersonnelEmployee.id == PersonnelAuthorization.employee_id)
+            .where(
+                PersonnelEmployee.organization_id == organization_id,
+                PersonnelAuthorization.employee_id == employee_id,
+            )
             .order_by(PersonnelAuthorization.created_at.desc())
         )
         return list(self.db.scalars(stmt).all())
 
-    def get_authorization(self, authorization_id: str) -> PersonnelAuthorization | None:
-        return self.db.get(PersonnelAuthorization, authorization_id)
+    def get_authorization(
+        self, organization_id: str, authorization_id: str
+    ) -> PersonnelAuthorization | None:
+        return self.db.scalar(
+            select(PersonnelAuthorization)
+            .join(PersonnelEmployee, PersonnelEmployee.id == PersonnelAuthorization.employee_id)
+            .where(
+                PersonnelEmployee.organization_id == organization_id,
+                PersonnelAuthorization.id == authorization_id,
+            )
+        )
 
     def add_authorization(self, row: PersonnelAuthorization) -> PersonnelAuthorization:
         self.db.add(row)
         return row
 
     # --- stamps ---
-    def list_stamps(self, employee_id: str) -> list[DigitalStampProfile]:
+    def list_stamps(self, organization_id: str, employee_id: str) -> list[DigitalStampProfile]:
         stmt = (
             select(DigitalStampProfile)
-            .where(DigitalStampProfile.employee_id == employee_id)
+            .join(PersonnelEmployee, PersonnelEmployee.id == DigitalStampProfile.employee_id)
+            .where(
+                PersonnelEmployee.organization_id == organization_id,
+                DigitalStampProfile.employee_id == employee_id,
+            )
             .order_by(DigitalStampProfile.created_at.desc())
         )
         return list(self.db.scalars(stmt).all())
 
-    def get_stamp(self, stamp_id: str) -> DigitalStampProfile | None:
-        return self.db.get(DigitalStampProfile, stamp_id)
+    def get_stamp(self, organization_id: str, stamp_id: str) -> DigitalStampProfile | None:
+        return self.db.scalar(
+            select(DigitalStampProfile)
+            .join(PersonnelEmployee, PersonnelEmployee.id == DigitalStampProfile.employee_id)
+            .where(
+                PersonnelEmployee.organization_id == organization_id,
+                DigitalStampProfile.id == stamp_id,
+            )
+        )
 
     def add_stamp(self, row: DigitalStampProfile) -> DigitalStampProfile:
         self.db.add(row)
