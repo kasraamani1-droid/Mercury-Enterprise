@@ -604,7 +604,7 @@ class PlanningService:
         session_role: str,
         session_org_id: str,
     ) -> ProgramRevisionOut:
-        program = self.repo.get_program(program_id, for_update=True)
+        program = self.repo.get_program(session_org_id, program_id, for_update=True)
         if program is None or program.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Program not found")
         self.org.assert_resource_visible(
@@ -616,7 +616,7 @@ class PlanningService:
         now = _utcnow()
         # Supersede current active revision — never overwrite.
         if payload.activate and program.current_revision_id:
-            current = self.repo.get_revision(program.current_revision_id)
+            current = self.repo.get_revision(program.organization_id, program.current_revision_id)
             if current and current.status == "active":
                 current.status = "superseded"
         rev = MaintenanceProgramRevision(
@@ -642,7 +642,7 @@ class PlanningService:
     def list_revisions(
         self, program_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> list[ProgramRevisionOut]:
-        program = self.repo.get_program(program_id)
+        program = self.repo.get_program(session_org_id, program_id)
         if program is None:
             raise HTTPException(status_code=404, detail="Program not found")
         self.org.assert_resource_visible(
@@ -651,7 +651,10 @@ class PlanningService:
             organization_id=program.organization_id,
             session_org_id=session_org_id,
         )
-        return [self.revision_out(r) for r in self.repo.list_revisions(program_id)]
+        return [
+            self.revision_out(r)
+            for r in self.repo.list_revisions(program.organization_id, program_id)
+        ]
 
     # --- MPD ---
     def list_mpd(self, *, username: str, session_role: str, session_org_id: str, **filters) -> list[MpdTaskOut]:
@@ -674,7 +677,7 @@ class PlanningService:
     def create_mpd_task(
         self, payload: MpdTaskCreate, *, username: str, session_role: str, session_org_id: str
     ) -> MpdTaskOut:
-        rev = self.repo.get_revision(payload.program_revision_id)
+        rev = self.repo.get_revision(session_org_id, payload.program_revision_id)
         if rev is None:
             raise HTTPException(status_code=404, detail="Program revision not found")
         self.org.assert_resource_visible(
@@ -764,7 +767,7 @@ class PlanningService:
 
     def get_check(self, check_id: str, *, username: str, session_role: str, session_org_id: str) -> CheckOut:
         row = self._require_live(
-            self.repo.get_check(check_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Maintenance check not found"
+            self.repo.get_check(session_org_id, check_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Maintenance check not found"
         )
         return self.check_out(row)
 
@@ -807,7 +810,7 @@ class PlanningService:
             created_at=now,
             updated_at=now,
         )
-        util = self.repo.get_utilization(payload.aircraft_id)
+        util = self.repo.get_utilization(org_id, payload.aircraft_id)
         self._compute_check_due(row, util)
         self.repo.add_check(row)
         self._commit_or_conflict(detail="Check conflict")
@@ -853,7 +856,7 @@ class PlanningService:
 
     def get_ad(self, ad_id: str, *, username: str, session_role: str, session_org_id: str) -> AdOut:
         row = self._require_live(
-            self.repo.get_ad(ad_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Airworthiness directive not found"
+            self.repo.get_ad(session_org_id, ad_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Airworthiness directive not found"
         )
         return self.ad_out(row)
 
@@ -924,7 +927,7 @@ class PlanningService:
 
     def get_sb(self, sb_id: str, *, username: str, session_role: str, session_org_id: str) -> SbOut:
         row = self._require_live(
-            self.repo.get_sb(sb_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Service bulletin not found"
+            self.repo.get_sb(session_org_id, sb_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Service bulletin not found"
         )
         return self.sb_out(row)
 
@@ -994,7 +997,7 @@ class PlanningService:
 
     def get_eo(self, eo_id: str, *, username: str, session_role: str, session_org_id: str) -> EoOut:
         row = self._require_live(
-            self.repo.get_eo(eo_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Engineering order not found"
+            self.repo.get_eo(session_org_id, eo_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Engineering order not found"
         )
         return self.eo_out(row)
 
@@ -1027,7 +1030,7 @@ class PlanningService:
 
     def approve_eo(self, eo_id: str, *, username: str, session_role: str, session_org_id: str) -> EoOut:
         row = self._require_live(
-            self.repo.get_eo(eo_id),
+            self.repo.get_eo(session_org_id, eo_id),
             username=username,
             session_role=session_role,
             session_org_id=session_org_id,
@@ -1087,7 +1090,7 @@ class PlanningService:
 
     def get_defect(self, defect_id: str, *, username: str, session_role: str, session_org_id: str) -> DefectOut:
         row = self._require_live(
-            self.repo.get_defect(defect_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Deferred defect not found"
+            self.repo.get_defect(session_org_id, defect_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="Deferred defect not found"
         )
         return self.defect_out(row)
 
@@ -1104,7 +1107,7 @@ class PlanningService:
         if aircraft is None or aircraft.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Aircraft not found")
         if payload.mel_item_id:
-            mel = self.repo.get_mel(payload.mel_item_id)
+            mel = self.repo.get_mel(org_id, payload.mel_item_id)
             if mel is None or mel.organization_id != org_id:
                 raise HTTPException(status_code=404, detail="MEL/CDL item not found")
         now = _utcnow()
@@ -1172,7 +1175,7 @@ class PlanningService:
 
     def get_mel(self, mel_id: str, *, username: str, session_role: str, session_org_id: str) -> MelItemOut:
         row = self._require_live(
-            self.repo.get_mel(mel_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="MEL/CDL item not found"
+            self.repo.get_mel(session_org_id, mel_id), username=username, session_role=session_role, session_org_id=session_org_id, not_found="MEL/CDL item not found"
         )
         return self.mel_out(row)
 
@@ -1235,7 +1238,7 @@ class PlanningService:
         if aircraft is None or aircraft.organization_id != org_id:
             raise HTTPException(status_code=404, detail="Aircraft not found")
         now = _utcnow()
-        row = self.repo.get_utilization(payload.aircraft_id)
+        row = self.repo.get_utilization(org_id, payload.aircraft_id)
         if row is None:
             row = AircraftUtilization(
                 organization_id=org_id,
@@ -1476,7 +1479,7 @@ class PlanningService:
         self, line_id: str, *, username: str, session_role: str, session_org_id: str
     ) -> WorkforcePlanLineOut:
         row = self._require_live(
-            self.repo.get_workforce_line(line_id),
+            self.repo.get_workforce_line(session_org_id, line_id),
             username=username,
             session_role=session_role,
             session_org_id=session_org_id,
@@ -1493,7 +1496,7 @@ class PlanningService:
         session_role: str,
         session_org_id: str,
     ) -> WorkforcePlanLineOut:
-        row = self.repo.get_workforce_line(line_id, for_update=True)
+        row = self.repo.get_workforce_line(session_org_id, line_id, for_update=True)
         row = self._require_live(
             row, username=username, session_role=session_role, session_org_id=session_org_id, not_found="Workforce plan line not found"
         )
@@ -1829,7 +1832,7 @@ class PlanningService:
         session_role: str,
         session_org_id: str,
     ) -> GeneratePackageOut:
-        check = self.repo.get_check(payload.check_id, for_update=True)
+        check = self.repo.get_check(session_org_id, payload.check_id, for_update=True)
         if check is None or check.deleted_at is not None:
             raise HTTPException(status_code=404, detail="Maintenance check not found")
         self.org.assert_resource_visible(

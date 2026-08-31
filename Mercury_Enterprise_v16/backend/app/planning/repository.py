@@ -45,8 +45,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_program(self, program_id: str, *, for_update: bool = False) -> MaintenanceProgram | None:
-        stmt = select(MaintenanceProgram).where(MaintenanceProgram.id == program_id)
+    def get_program(
+        self, organization_id: str, program_id: str, *, for_update: bool = False
+    ) -> MaintenanceProgram | None:
+        stmt = select(MaintenanceProgram).where(
+            MaintenanceProgram.organization_id == organization_id,
+            MaintenanceProgram.id == program_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalars(stmt).first()
@@ -78,14 +83,26 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_revision(self, revision_id: str) -> MaintenanceProgramRevision | None:
-        return self.db.get(MaintenanceProgramRevision, revision_id)
+    def get_revision(
+        self, organization_id: str, revision_id: str
+    ) -> MaintenanceProgramRevision | None:
+        return self.db.scalar(
+            select(MaintenanceProgramRevision).where(
+                MaintenanceProgramRevision.organization_id == organization_id,
+                MaintenanceProgramRevision.id == revision_id,
+            )
+        )
 
-    def list_revisions(self, program_id: str) -> list[MaintenanceProgramRevision]:
+    def list_revisions(
+        self, organization_id: str, program_id: str
+    ) -> list[MaintenanceProgramRevision]:
         return list(
             self.db.scalars(
                 select(MaintenanceProgramRevision)
-                .where(MaintenanceProgramRevision.program_id == program_id)
+                .where(
+                    MaintenanceProgramRevision.organization_id == organization_id,
+                    MaintenanceProgramRevision.program_id == program_id,
+                )
                 .order_by(MaintenanceProgramRevision.created_at.desc())
             ).all()
         )
@@ -95,8 +112,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_mpd_task(self, task_id: str) -> MpdTask | None:
-        return self.db.get(MpdTask, task_id)
+    def get_mpd_task(self, organization_id: str, task_id: str) -> MpdTask | None:
+        return self.db.scalar(
+            select(MpdTask).where(
+                MpdTask.organization_id == organization_id,
+                MpdTask.id == task_id,
+            )
+        )
 
     def list_mpd_tasks(
         self, *, organization_id: str, program_revision_id: str | None = None, limit: int = 100, offset: int = 0
@@ -116,8 +138,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_check(self, check_id: str, *, for_update: bool = False) -> MaintenanceCheck | None:
-        stmt = select(MaintenanceCheck).where(MaintenanceCheck.id == check_id)
+    def get_check(
+        self, organization_id: str, check_id: str, *, for_update: bool = False
+    ) -> MaintenanceCheck | None:
+        stmt = select(MaintenanceCheck).where(
+            MaintenanceCheck.organization_id == organization_id,
+            MaintenanceCheck.id == check_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalars(stmt).first()
@@ -168,8 +195,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_ad(self, ad_id: str) -> AirworthinessDirective | None:
-        return self.db.get(AirworthinessDirective, ad_id)
+    def get_ad(self, organization_id: str, ad_id: str) -> AirworthinessDirective | None:
+        return self.db.scalar(
+            select(AirworthinessDirective).where(
+                AirworthinessDirective.organization_id == organization_id,
+                AirworthinessDirective.id == ad_id,
+            )
+        )
 
     def list_ads(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[AirworthinessDirective]:
         return list(
@@ -189,8 +221,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_sb(self, sb_id: str) -> ServiceBulletin | None:
-        return self.db.get(ServiceBulletin, sb_id)
+    def get_sb(self, organization_id: str, sb_id: str) -> ServiceBulletin | None:
+        return self.db.scalar(
+            select(ServiceBulletin).where(
+                ServiceBulletin.organization_id == organization_id,
+                ServiceBulletin.id == sb_id,
+            )
+        )
 
     def list_sbs(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[ServiceBulletin]:
         return list(
@@ -207,8 +244,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_eo(self, eo_id: str) -> EngineeringOrder | None:
-        return self.db.get(EngineeringOrder, eo_id)
+    def get_eo(self, organization_id: str, eo_id: str) -> EngineeringOrder | None:
+        return self.db.scalar(
+            select(EngineeringOrder).where(
+                EngineeringOrder.organization_id == organization_id,
+                EngineeringOrder.id == eo_id,
+            )
+        )
 
     def list_eos(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[EngineeringOrder]:
         return list(
@@ -274,8 +316,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_defect(self, defect_id: str) -> DeferredDefect | None:
-        return self.db.get(DeferredDefect, defect_id)
+    def get_defect(self, organization_id: str, defect_id: str) -> DeferredDefect | None:
+        return self.db.scalar(
+            select(DeferredDefect).where(
+                DeferredDefect.organization_id == organization_id,
+                DeferredDefect.id == defect_id,
+            )
+        )
 
     def list_defects(
         self,
@@ -314,8 +361,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_mel(self, mel_id: str) -> MelItem | None:
-        return self.db.get(MelItem, mel_id)
+    def get_mel(self, organization_id: str, mel_id: str) -> MelItem | None:
+        return self.db.scalar(
+            select(MelItem).where(
+                MelItem.organization_id == organization_id,
+                MelItem.id == mel_id,
+            )
+        )
 
     def list_mel(self, *, organization_id: str, list_type: str | None = None, limit: int = 100) -> list[MelItem]:
         lim, _ = clamp_page(limit, 0)
@@ -325,10 +377,15 @@ class PlanningRepository:
         return list(self.db.scalars(stmt.order_by(MelItem.item_number).limit(lim)).all())
 
     # --- utilization / hangar / plans ---
-    def get_utilization(self, aircraft_id: str) -> AircraftUtilization | None:
-        return self.db.scalars(
-            select(AircraftUtilization).where(AircraftUtilization.aircraft_id == aircraft_id)
-        ).first()
+    def get_utilization(
+        self, organization_id: str, aircraft_id: str
+    ) -> AircraftUtilization | None:
+        return self.db.scalar(
+            select(AircraftUtilization).where(
+                AircraftUtilization.organization_id == organization_id,
+                AircraftUtilization.aircraft_id == aircraft_id,
+            )
+        )
 
     def list_utilization(self, organization_id: str) -> list[AircraftUtilization]:
         return list(
@@ -380,8 +437,13 @@ class PlanningRepository:
         self.db.add(row)
         return row
 
-    def get_workforce_line(self, line_id: str, *, for_update: bool = False) -> WorkforcePlanLine | None:
-        stmt = select(WorkforcePlanLine).where(WorkforcePlanLine.id == line_id)
+    def get_workforce_line(
+        self, organization_id: str, line_id: str, *, for_update: bool = False
+    ) -> WorkforcePlanLine | None:
+        stmt = select(WorkforcePlanLine).where(
+            WorkforcePlanLine.organization_id == organization_id,
+            WorkforcePlanLine.id == line_id,
+        )
         if for_update:
             stmt = stmt.with_for_update()
         return self.db.scalars(stmt).first()
